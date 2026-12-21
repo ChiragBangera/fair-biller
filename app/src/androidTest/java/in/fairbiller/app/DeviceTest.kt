@@ -1,0 +1,430 @@
+package `in`.fairbiller.app
+
+import android.app.Application
+import android.content.Context
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class DeviceTest {
+    @get:Rule val compose = createComposeRule()
+    private val ctx: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private fun tap(t:String) {compose.onNode(hasText(t) and hasClickAction()).performClick()}
+    private fun scrollTap(t:String) {compose.onNode(hasText(t) and hasClickAction()).performScrollTo().performClick()}
+    private fun icon(t:String) {compose.onNodeWithContentDescription(t).performClick()}
+    private fun key(digits:String) {digits.forEach {
+        compose.onNode(hasText(it.toString()) and hasClickAction() and hasAnyAncestor(hasTestTag("keypad"))).performScrollTo().performClick() }}
+    private fun type(label:String, text:String) {compose.onNodeWithText(label).performTextInput(text)}
+    private fun open(name:String=referenceId()): Counter {
+        lateinit var c:Counter
+        compose.runOnUiThread { c=Counter(ctx.applicationContext as Application,Ledger(ctx,name)) }
+        return c
+    }
+    private fun start(scale: Float = 1f): Counter {
+        val c=open()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density,scale)) { FairBiller(c) }
+        }
+        compose.waitUntil(20000) {c.ready}
+        return c
+    }
+    private fun setup(c: Counter, value: Setup) {
+        compose.runOnIdle { c.update(value) }
+        compose.waitUntil(20000) { c.setup==value && !c.busy }
+    }
+    private fun bill(c: Counter, sale: Sale) {
+        compose.runOnIdle { c.draft=sale; c.checkout() }
+        compose.waitForIdle()
+    }
+    private fun paid(c: Counter, count: Int = 1) =
+        compose.waitUntil(20000) { c.bills.size==count && !c.busy && c.page==Page.RECEIPT }
+
+    @Test fun cashSaleFromFirstItemToSales() {
+        val c=start()
+        compose.onNodeWithText("What do you sell?").assertExists()
+        for((i,name) in listOf("saree","kurti").withIndex()) {
+            tap("Add item")
+            type("Item name",name)
+            scrollTap("Save item")
+            compose.waitUntil(20000) { c.setup.items.size==i+1 && c.sheet==null && !c.busy }
+        }
+        assertEquals(listOf("Saree","Kurti"),c.setup.items.map {it.name})
+        assertNotEquals(c.setup.items[0].color,c.setup.items[1].color)
+        compose.onNodeWithText("Bill").assertDoesNotExist()
+        tap("Menu"); tap("Event")
+        type("Event name","winter fair")
+        scrollTap("Add event")
+        compose.waitUntil(20000) {c.setup.event=="Winter Fair" && !c.busy}
+        tap("Saree"); key("1200"); scrollTap("Add")
+        tap("Kurti"); key("250"); scrollTap("Add")
+        tap("Bill")
+        tap("Discount"); key("30"); scrollTap("Save")
+        assertEquals(142000L,c.draft.total)
+        tap("Cash")
+        assertTrue(c.bills.isEmpty())
+        compose.onNodeWithText("₹1,420").assertIsDisplayed()
+        tap("Money received")
+        paid(c)
+        compose.onNodeWithText("Paid").assertIsDisplayed()
+        val saved=c.bills.first()
+        assertEquals(142000L,saved.sale.total)
+        assertEquals(3000L,saved.sale.saved)
+        assertEquals("Winter Fair",saved.event)
+        assertEquals("Cash",saved.payment)
+        tap("Next customer")
+        compose.onNodeWithText("Winter Fair").assertExists()
+        tap("Bills")
+        icon("Open bill #0001")
+        compose.onNodeWithText("Share PDF").assertExists()
+        icon("Back")
+        tap("Sales")
+        compose.onAllNodesWithText("₹1,420").assertCountEquals(2) // Total and Cash.
+        compose.onNodeWithText("₹0").assertExists()
+        tap("More")
+        scrollTap("Export PDF")
+        tap("Item by item")
+        compose.onNodeWithText("Save PDF").assertExists()
+    }
+
+    @Test fun qrAsksForBankOnceThenTakesPayment() {
+        val c=start()
+        bill(c,Sale(listOf(Line("Honey",34500))))
+        tap("QR")
+        type("Bank name","SBI"); type("Your name on UPI","Vendor"); type("UPI ID","vendor@bank")
+        scrollTap("Save bank")
+        compose.waitUntil(20000) { c.page==Page.QR && !c.busy }
+        val qr=compose.onNodeWithContentDescription("UPI QR for ₹345")
+        val box=qr.getUnclippedBoundsInRoot()
+        assertEquals("QR is not square",(box.right-box.left).value,(box.bottom-box.top).value,1f)
+        assertTrue("QR is only ${box.right-box.left} wide",box.right-box.left>=280.dp)
+        assertEquals("QR is cut off",box,qr.getBoundsInRoot())
+        compose.onNodeWithText("Check your SBI app for the money.").assertExists()
+        icon("Back")
+        assertEquals(Page.REVIEW,c.page)
+        assertTrue(c.bills.isEmpty())
+        tap("QR"); tap("Money received")
+        paid(c)
+        assertEquals("UPI",c.bills.first().payment)
+        assertEquals("vendor@bank",c.bills.first().bank?.upi)
+    }
+
+    @Test fun changingBankUsesANewReference() {
+        val c=start()
+        val banks=listOf(Bank("First","Vendor","first@bank"),Bank("Second","Vendor","second@bank"))
+        setup(c,Setup(banks=banks))
+        bill(c,Sale(listOf(Line("Honey",34500))))
+        tap("QR")
+        val before=c.reference
+        scrollTap("First  ·  Change")
+        tap("Second")
+        assertEquals(banks[1],c.payBank)
+        assertNotEquals(before,c.reference)
+        tap("Money received")
+        paid(c)
+        assertEquals("second@bank",c.bills.first().bank?.upi)
+    }
+
+    @Test fun billLinesAreChangedOneAtATime() {
+        val c=start()
+        bill(c,Sale(listOf(Line("Saree",59900),Line("Kurti",88800),Line("Saree",22200))))
+        compose.onNodeWithTag("line-2").performScrollTo().performClick()
+        compose.onNodeWithTag("price").assertTextEquals("₹222")
+        key("590") // The first key replaces the old price.
+        icon("Increase quantity of Saree")
+        scrollTap("Save")
+        assertEquals(listOf(59900L to 1,88800L to 1,59000L to 2),c.draft.lines.map {it.price to it.qty})
+        compose.onNodeWithTag("line-0").performScrollTo().performClick()
+        scrollTap("Remove")
+        assertEquals(listOf("Kurti","Saree"),c.draft.lines.map {it.name})
+        tap("Undo")
+        assertEquals(3,c.draft.lines.size)
+    }
+
+    @Test fun discountCannotPassTheBill() {
+        val c=start()
+        bill(c,Sale(listOf(Line("Saree",100000))))
+        tap("Discount"); key("1500")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        icon("Percent")
+        repeat(2) { icon("Backspace") }
+        compose.onNodeWithText("Customer pays ₹850").assertExists()
+        scrollTap("Save")
+        assertEquals(85000L,c.draft.total)
+        // Making the bill smaller afterwards must not allow a negative payment.
+        compose.runOnIdle { c.draft=c.draft.copy(discount=Discount(200000)) }
+        compose.onNode(hasText("Cash") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(hasText("QR") and hasClickAction()).assertIsNotEnabled()
+    }
+
+    @Test fun freeBillNeedsNoPayment() {
+        val c=start()
+        bill(c,Sale(listOf(Line("Saree",100000)),Discount(10000,true)))
+        compose.onNodeWithText("Cash").assertDoesNotExist()
+        tap("Save bill")
+        paid(c)
+        assertEquals("Free",c.bills.first().payment)
+    }
+
+    @Test fun clearedBillComesBackWithUndo() {
+        val c=start()
+        val original=Sale(listOf(Line("Saree",59900,2)),Discount(1500),"Asha","9876543210")
+        bill(c,original)
+        tap("Clear"); tap("Clear bill")
+        assertEquals(Sale(),c.draft)
+        assertEquals(Page.SHOP,c.page)
+        tap("Undo")
+        assertEquals(original,c.draft)
+        assertEquals(Page.REVIEW,c.page)
+    }
+
+    @Test fun recentPriceFillsInOneTap() {
+        val c=start()
+        setup(c,Setup(items=listOf(Item("Honey"))))
+        bill(c,Sale(listOf(Line("Honey",25000))))
+        compose.runOnIdle { c.record(null) }
+        paid(c)
+        tap("Next customer"); tap("Honey")
+        icon("Usual price ₹250")
+        scrollTap("Add")
+        assertEquals(listOf(Line("Honey",25000)),c.draft.lines)
+    }
+
+    @Test fun unfinishedBillSurvivesTheAppClosing() {
+        val name=referenceId()
+        val sale=Sale(listOf(Line("Saree",59900,2)),Discount(1500),"Asha","9876543210")
+        val first=open(name)
+        compose.waitUntil(20000) { first.ready }
+        compose.runOnIdle { first.draft=sale }
+        compose.waitUntil(20000) { Ledger(ctx,name).use { it.loadDraft() }==sale }
+        val second=open(name)
+        compose.waitUntil(20000) { second.ready }
+        assertEquals(sale,second.draft)
+        // Once paid, it must not come back.
+        compose.runOnIdle { second.checkout(); second.record(null) }
+        compose.waitUntil(20000) { second.bills.size==1 && !second.busy }
+        val third=open(name)
+        compose.waitUntil(20000) { third.ready }
+        assertEquals(Sale(),third.draft)
+        assertEquals(1,third.bills.size)
+        ctx.deleteDatabase(name)
+    }
+
+    @Test fun whatsAppAsksForAMissingNumberAndKeepsIt() {
+        val c=start()
+        bill(c,Sale(listOf(Line("Saree",59000))))
+        compose.runOnIdle { c.record(null) }
+        paid(c)
+        compose.onNodeWithText("Send PDF on WhatsApp").assertDoesNotExist()
+        tap("WhatsApp")
+        compose.onNodeWithText("Open WhatsApp").assertIsNotEnabled()
+        type("Mobile number","1234567890")
+        compose.onNodeWithText("Check this number.").assertExists()
+        compose.onNodeWithText("Mobile number").performTextReplacement("98765 43210")
+        compose.onNodeWithText("Open WhatsApp").assertIsEnabled()
+        // Save the number without leaving the app for WhatsApp.
+        compose.runOnIdle { c.setPhone(c.activeBill!!,"98765 43210") {} }
+        compose.waitUntil(20000) { c.sheet==null && !c.busy }
+        assertEquals("98765 43210",c.bills.first().sale.phone)
+        assertEquals(59000L,c.bills.first().sale.total)
+        val uri=whatsAppMessage(c.bills.first()).data!!
+        assertEquals("wa.me",uri.host)
+        assertEquals("/919876543210",uri.path)
+        assertEquals(c.bills.first().receiptText(),uri.getQueryParameter("text"))
+        compose.onNodeWithText("Send PDF on WhatsApp").assertExists()
+    }
+
+    @Test fun phoneSavedOnABillIsStored() {
+        val name=referenceId()
+        val saved=Ledger(ctx,name).use {
+            val bill=it.record(Bill(Sale(listOf(Line("Bag",12500))),"Market","Stall","Cash"))
+            it.setPhone(bill," 9876543210 ")
+        }
+        Ledger(ctx,name).use { assertEquals(listOf(saved),it.listBills()) }
+        assertEquals("9876543210",saved.sale.phone)
+        ctx.deleteDatabase(name)
+    }
+
+    @Test fun photosAreShrunkAndMissingOnesFallBackToTheName() {
+        val source=File(ctx.cacheDir,"big.jpg")
+        source.outputStream().use {
+            android.graphics.Bitmap.createBitmap(3000,2000,android.graphics.Bitmap.Config.ARGB_8888)
+                .compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it)
+        }
+        val name=keepPhoto(ctx,android.net.Uri.fromFile(source))
+        val kept=File(File(ctx.filesDir,"photos"),name)
+        val image=android.graphics.BitmapFactory.decodeFile(kept.path)
+        assertEquals(640,minOf(image.width,image.height))
+        source.writeText("not a picture")
+        assertTrue(runCatching { keepPhoto(ctx,android.net.Uri.fromFile(source)) }.isFailure)
+        val c=start()
+        setup(c,Setup(items=listOf(Item("Pickle",photo=name),Item("Ghost",1,photo="gone.jpg"))))
+        compose.onNodeWithText("Pickle").assertIsDisplayed()
+        compose.onNodeWithText("Ghost").assertIsDisplayed()
+        deletePhoto(ctx,name)
+        assertFalse(kept.exists())
+    }
+
+    @Test fun largestTextKeepsPaymentReachable() {
+        val c=start(2f)
+        val bank=Bank("SBI","Vendor","vendor@bank")
+        setup(c,Setup(items=listOf(Item("Embroidered Kurta")),banks=listOf(bank)))
+        tap("Embroidered Kurta"); key("1200"); scrollTap("Add")
+        tap("Bill")
+        val root=compose.onRoot().getUnclippedBoundsInRoot()
+        for(label in listOf("Cash","QR")) {
+            val b=compose.onNode(hasText(label) and hasClickAction()).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("$label is off screen",b.bottom<=root.bottom && b.right<=root.right)
+        }
+        tap("QR")
+        compose.onNodeWithText("Money received").assertIsDisplayed()
+        compose.onNodeWithContentDescription("UPI QR for ₹1,200").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun controlsAreLargeEnough() {
+        val c=start()
+        setup(c,Setup(items=listOf(Item("Saree",group="Clothing")),useCategories=true))
+        fun tall(text:String) {
+            val b=compose.onNode(hasText(text) and hasClickAction()).getUnclippedBoundsInRoot()
+            assertTrue("$text is only ${b.bottom-b.top} tall",b.bottom-b.top>=56.dp)
+        }
+        listOf("Menu","All items","Clothing","Saree","Add item","Sell","Bills","Sales").forEach(::tall)
+        bill(c,Sale(listOf(Line("Saree",59000))))
+        listOf("Clear","Discount","Customer","Cash","QR").forEach(::tall)
+    }
+
+    @Test fun groupsAreOptional() {
+        val c=start()
+        setup(c,Setup(items=listOf(Item("Belt"),Item("Mango",1,"Fruit"))))
+        compose.onNodeWithText("Fruit").assertDoesNotExist()
+        tap("Menu"); tap("Settings"); scrollTap("Item groups")
+        compose.waitUntil(20000) { c.setup.useCategories && !c.busy }
+        tap("Done"); tap("Fruit")
+        compose.onNodeWithText("Belt").assertDoesNotExist()
+        compose.onNodeWithText("Mango").assertExists()
+    }
+
+    @Test fun stallNameIsKeptWithoutDone() {
+        val c=start()
+        compose.runOnIdle { c.page=Page.SETTINGS }
+        type("Stall name","Lakshmi Stores")
+        icon("Back")
+        compose.waitUntil(20000) { c.setup.stall=="Lakshmi Stores" && !c.busy }
+    }
+
+    @Test fun stallNameWaitsForASaveInProgress() {
+        val c=start()
+        compose.runOnUiThread {
+            c.update(Setup(event="Winter Fair"))
+            assertTrue(c.busy)
+            c.keepStall("Lakshmi Stores")
+        }
+        compose.waitUntil(20000) { c.setup.stall=="Lakshmi Stores" && !c.busy }
+        assertEquals("Winter Fair",c.setup.event)
+    }
+
+    @Test fun salesGroupByItemAndRate() {
+        val c=start()
+        bill(c,Sale(listOf(Line("Saree",59900,10)),Discount(1000,true)))
+        compose.runOnIdle { c.record(null) }
+        paid(c)
+        bill(c,Sale(listOf(Line("Saree",59900,2),Line("Saree",65000,1))))
+        compose.runOnIdle { c.record(null) }
+        paid(c,2)
+        compose.runOnIdle { c.page=Page.REPORTS; c.moreSales=true }
+        GroupBy.entries.forEach { compose.onNodeWithText(it.label).performScrollTo().assertIsDisplayed() }
+        scrollTap("Item & rate")
+        compose.onNodeWithText("₹599 each").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("₹6,589").assertExists()
+        compose.onNodeWithText("12 pieces  ·  Discount ₹599").assertExists()
+        compose.onNodeWithText("₹650 each").assertExists()
+        compose.onNodeWithText("1 piece").assertExists()
+    }
+
+    @Test fun upgradePreservesCatalogAndPaidBills() {
+        val name=referenceId()
+        val bill=Bill(Sale(listOf(Line("Bag",12500))),"Market","Stall","Cash")
+        Ledger(ctx,name).use {
+            it.record(bill)
+            val previous="""{"items":[{"name":"Saree","group":"Clothing","sample":true},
+                {"name":"Bag","group":"Other"},{"name":"Apple","group":"Produce"}]}"""
+            it.writableDatabase.execSQL("INSERT INTO setup VALUES (1,?)",arrayOf(previous))
+            it.writableDatabase.version=1
+        }
+        Ledger(ctx,name).use {
+            val setup=it.loadSetup()
+            assertFalse(setup.useCategories)
+            assertEquals(listOf("Saree","Bag","Apple"),setup.items.map{item -> item.name})
+            assertEquals(listOf("Clothing","","Produce"),setup.items.map{item -> item.group})
+            assertEquals(emptyList<String>(),setup.categories)
+            assertEquals(listOf("Clothing","Produce"),setup.copy(useCategories=true).categories)
+            assertEquals(bill.copy(number=1),it.listBills().single())
+        }
+        ctx.deleteDatabase(name)
+    }
+
+    @Test fun whatsAppPdfTargetsCustomerChat() {
+        val uri=android.net.Uri.parse("content://in.fairbiller.app.files/shared_receipts/Bill-1.pdf")
+        val intent=whatsAppPdfShare(uri,"98765 43210")
+        assertEquals(android.content.Intent.ACTION_SEND,intent.action)
+        assertEquals("application/pdf",intent.type)
+        assertEquals("919876543210@s.whatsapp.net",intent.getStringExtra("jid"))
+        @Suppress("DEPRECATION")
+        assertEquals(uri,intent.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM))
+        assertTrue((intent.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+        assertEquals(uri,intent.clipData?.getItemAt(0)?.uri)
+        assertThrows(IllegalArgumentException::class.java) { whatsAppPdfShare(uri,"123") }
+    }
+
+    @Test fun qrRoundTripAndLocalStorage() {
+        val bank=Bank("First","Vendor Name","sample@bank")
+        val payload=upiUri(bank,123456,referenceId())
+        val qr=paymentQr(payload)
+        val pixels=IntArray(qr.width*qr.height)
+        qr.getPixels(pixels,0,qr.width,0,0,qr.width,qr.height)
+        val decoded=QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(qr.width,qr.height,pixels))))
+        assertEquals(payload,decoded.text)
+        assertTrue(decoded.text.contains("am=1234.56"))
+        val database=referenceId()
+        val bill=Bill(Sale(listOf(Line("Item",123456))),"Fair","Stall","UPI",bank)
+        val setup=Setup(banks=listOf(bank))
+        Ledger(ctx,database).use {
+            it.saveSetup(setup)
+            it.record(bill)
+            assertTrue(runCatching { it.record(bill) }.isFailure)
+        }
+        Ledger(ctx,database).use {
+            assertEquals(setup,it.loadSetup())
+            assertEquals(listOf(bill.copy(number=1)),it.listBills())
+        }
+        ctx.deleteDatabase(database)
+    }
+
+    @Test fun exportPages() {
+        val bills=(1..55).map {
+            Bill(Sale(listOf(Line("Saree",120000,1,Discount(1000,true)),Line("Pickle",25000)),
+                Discount(3000), "Asha","9999999999"), "Winter Market","Market Stall","Cash",number=it.toLong())
+        }
+        listOf(Document.Receipt(bills.first()),Document.Report(bills,Filter(),"Market Stall",true),
+            Document.Report(bills,Filter(),"Market Stall",false)).forEachIndexed { i,doc ->
+            val file=File(ctx.cacheDir,"sample$i.pdf")
+            file.outputStream().use {renderPdf(doc,it)}
+            PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use {
+                if(i==0) assertEquals(1,it.pageCount) else assertTrue(it.pageCount>1)
+            }
+        }
+    }
+}
