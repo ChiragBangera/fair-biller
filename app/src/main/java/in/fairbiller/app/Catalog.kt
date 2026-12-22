@@ -138,6 +138,7 @@ private val tileHeight = 120.dp
         LazyVerticalGrid(GridCells.Fixed(if(oneColumn()) 1 else 2),Modifier.weight(1f),state=grid,
             contentPadding=PaddingValues(16.dp,6.dp,16.dp,16.dp),
             verticalArrangement=Arrangement.spacedBy(12.dp), horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            if(showsUpdate(c)) item(span={GridItemSpan(maxLineSpan)}) { UpdateNotice(c.updates) }
             if(c.setup.items.isEmpty()) item(span={GridItemSpan(maxLineSpan)}) {
                 Empty(Icons.Rounded.Storefront,"What do you sell?","Add each item once. Then tap it to sell.")
             } else if(visible.isEmpty()) item(span={GridItemSpan(maxLineSpan)}) {

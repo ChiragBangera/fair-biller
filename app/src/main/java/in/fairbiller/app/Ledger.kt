@@ -63,14 +63,25 @@ class Ledger(context: Context, name: String = "fair-biller.db") : SQLiteOpenHelp
         // Save the bill and clear the draft together, so a crash can never bring a paid bill back as unpaid.
         db.beginTransaction()
         try {
+            val numbered = bill.copy(billNo = nextBillNo(db,bill))
             val id = db.insertOrThrow("bills",null,ContentValues().apply {
                 put("ref",bill.reference)
-                put("content",json.toJson(bill))
+                put("content",json.toJson(numbered))
             })
             db.execSQL("DELETE FROM setup WHERE id=2")
             db.setTransactionSuccessful()
-            return bill.copy(number = id)
+            return numbered.copy(number = id)
         } finally { db.endTransaction() }
+    }
+    // Counts by the printed series, so two names with the same initials can never share a number.
+    // Quotes inside names are escaped in the JSON, so only the real field matches.
+    private fun nextBillNo(db: SQLiteDatabase, bill: Bill): String {
+        val series = billSeries(bill.stall,bill.event,bill.date.year)
+        val last = db.rawQuery("SELECT content FROM bills WHERE content LIKE ? ORDER BY id DESC LIMIT 1",
+            arrayOf("%\"billNo\":\"" + series + "%")).use {
+            if (it.moveToFirst()) json.fromJson(it.getString(0), Bill::class.java).code.substringAfterLast('-').toInt() else 0
+        }
+        return series + (last + 1).toString().padStart(4,'0')
     }
 }
 enum class Page { SHOP, REVIEW, CASH, QR, HISTORY, REPORTS, RECEIPT, SETTINGS }
@@ -121,6 +132,8 @@ class Counter @JvmOverloads constructor(app: Application, private val db: Ledger
     var finding by mutableStateOf(false)
     var moreSales by mutableStateOf(false)
     var grouping by mutableStateOf(GroupBy.ITEM)
+
+    val updates = Updates(app, viewModelScope)
 
     init { load() }
     fun toast(message: String) = Toast.makeText(getApplication(),message,Toast.LENGTH_LONG).show()

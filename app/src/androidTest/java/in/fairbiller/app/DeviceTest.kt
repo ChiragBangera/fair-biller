@@ -88,7 +88,7 @@ class DeviceTest {
         tap("Next customer")
         compose.onNodeWithText("Winter Fair").assertExists()
         tap("Bills")
-        icon("Open bill #0001")
+        icon("Open bill "+saved.code)
         compose.onNodeWithText("Share PDF").assertExists()
         icon("Back")
         tap("Sales")
@@ -228,8 +228,8 @@ class DeviceTest {
         bill(c,Sale(listOf(Line("Saree",59000))))
         compose.runOnIdle { c.record(null) }
         paid(c)
-        compose.onNodeWithText("Send PDF on WhatsApp").assertDoesNotExist()
-        tap("WhatsApp")
+        compose.onNodeWithText("Change number").assertDoesNotExist()
+        tap("Share on WhatsApp")
         compose.onNodeWithText("Open WhatsApp").assertIsNotEnabled()
         type("Mobile number","1234567890")
         compose.onNodeWithText("Check this number.").assertExists()
@@ -244,7 +244,55 @@ class DeviceTest {
         assertEquals("wa.me",uri.host)
         assertEquals("/919876543210",uri.path)
         assertEquals(c.bills.first().receiptText(),uri.getQueryParameter("text"))
-        compose.onNodeWithText("Send PDF on WhatsApp").assertExists()
+        compose.onNodeWithText("Change number").assertExists()
+        compose.onNodeWithText("Send PDF on WhatsApp").assertDoesNotExist()
+    }
+
+    @Test fun billNumbersCountWithinShopEventAndYear() {
+        val name=referenceId()
+        fun paid(stall: String, event: String, year: Int=2026)=
+            Bill(Sale(listOf(Line("Bag",100))),event,stall,"Cash",timestamp="$year-12-22T10:00:00")
+        Ledger(ctx,name).use {
+            // A bill made before this numbering stays as it was.
+            it.writableDatabase.execSQL("INSERT INTO bills(ref,content) VALUES('old',?)",
+                arrayOf(com.google.gson.Gson().toJson(paid("Lakshmi Stores","Winter Fair"))))
+            fun next(stall: String, event: String, year: Int=2026)=it.record(paid(stall,event,year)).code
+            assertEquals("LS-WF-2026-0001",next("Lakshmi Stores","Winter Fair"))
+            assertEquals("LS-WF-2026-0002",next("Lakshmi Stores","Winter Fair"))
+            assertEquals("LS-DIW-2026-0001",next("Lakshmi Stores","Diwali"))
+            assertEquals("LS-WF-2027-0001",next("Lakshmi Stores","Winter Fair",2027))
+            assertEquals("LS-2026-0001",next("Lakshmi Stores",""))
+            // Another event with the same initials shares the count, so no number repeats.
+            assertEquals("LS-WF-2026-0003",next("Lakshmi Stores","Wedding Fair"))
+        }
+        Ledger(ctx,name).use {
+            assertEquals("LS-WF-2026-0004",it.record(paid("Lakshmi Stores","Winter Fair")).code)
+            assertEquals("#0001",it.listBills().last().code)
+            assertEquals(8,it.listBills().map(Bill::code).toSet().size)
+        }
+        ctx.deleteDatabase(name)
+    }
+
+    private fun offer(c: Counter, version: String) = compose.runOnIdle { c.updates.found("""{"tag_name":"v$version","assets":[{
+        "name":"Fair-Biller-$version.apk","size":10,"digest":"sha256:${"a".repeat(64)}",
+        "browser_download_url":"https://github.com/ChiragBangera/fair-biller/releases/download/v$version/Fair-Biller-$version.apk"}]}""") }
+
+    @Test fun updateIsOfferedBetweenSalesOnly() {
+        ctx.getSharedPreferences("updates",Context.MODE_PRIVATE).edit().clear().commit()
+        val c=start(2f)
+        offer(c,c.updates.current)
+        compose.onNodeWithText("Update ready").assertDoesNotExist()
+        offer(c,"99.0")
+        compose.onNodeWithText("Update ready").assertIsDisplayed()
+        compose.runOnIdle { c.draft=Sale(listOf(Line("Bag",100))) }
+        compose.onNodeWithText("Update ready").assertDoesNotExist()
+        compose.runOnIdle { c.draft=Sale() }
+        scrollTap("Later")
+        compose.onNodeWithText("Update ready").assertDoesNotExist()
+        // It stays available in Settings.
+        compose.runOnIdle { c.page=Page.SETTINGS }
+        compose.onNodeWithText("Update").performScrollTo().assertHasClickAction()
+        ctx.getSharedPreferences("updates",Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test fun phoneSavedOnABillIsStored() {
@@ -371,22 +419,9 @@ class DeviceTest {
             assertEquals(listOf("Clothing","","Produce"),setup.items.map{item -> item.group})
             assertEquals(emptyList<String>(),setup.categories)
             assertEquals(listOf("Clothing","Produce"),setup.copy(useCategories=true).categories)
-            assertEquals(bill.copy(number=1),it.listBills().single())
+            assertEquals(bill.copy(number=1,billNo=billSeries(bill.stall,bill.event,bill.date.year)+"0001"),it.listBills().single())
         }
         ctx.deleteDatabase(name)
-    }
-
-    @Test fun whatsAppPdfTargetsCustomerChat() {
-        val uri=android.net.Uri.parse("content://in.fairbiller.app.files/shared_receipts/Bill-1.pdf")
-        val intent=whatsAppPdfShare(uri,"98765 43210")
-        assertEquals(android.content.Intent.ACTION_SEND,intent.action)
-        assertEquals("application/pdf",intent.type)
-        assertEquals("919876543210@s.whatsapp.net",intent.getStringExtra("jid"))
-        @Suppress("DEPRECATION")
-        assertEquals(uri,intent.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM))
-        assertTrue((intent.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
-        assertEquals(uri,intent.clipData?.getItemAt(0)?.uri)
-        assertThrows(IllegalArgumentException::class.java) { whatsAppPdfShare(uri,"123") }
     }
 
     @Test fun qrRoundTripAndLocalStorage() {
@@ -408,7 +443,7 @@ class DeviceTest {
         }
         Ledger(ctx,database).use {
             assertEquals(setup,it.loadSetup())
-            assertEquals(listOf(bill.copy(number=1)),it.listBills())
+            assertEquals(listOf(bill.copy(number=1,billNo=billSeries(bill.stall,bill.event,bill.date.year)+"0001")),it.listBills())
         }
         ctx.deleteDatabase(database)
     }

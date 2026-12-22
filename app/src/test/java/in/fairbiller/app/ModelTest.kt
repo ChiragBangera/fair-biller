@@ -136,4 +136,56 @@ class ModelTest {
         assertEquals("₹0.05",typedMoney("0.05"))
         assertEquals("₹12,34,567",typedMoney("1234567"))
     }
+
+    @Test fun billSeriesUsesShopEventAndYear() {
+        assertEquals("LS-WF-2026-",billSeries("Lakshmi Stores","Winter Fair",2026))
+        // One word gives three letters. Long names stop at three initials.
+        assertEquals("BAN-DIW-2026-",billSeries("bangera"," Diwali ",2026))
+        assertEquals("SLH-WF-2026-",billSeries("Sri Lakshmi Handloom Stores","Winter Fair 2026",2026))
+        assertEquals("AB-2026-",billSeries("A & B","",2026))
+        assertEquals("WF-2027-",billSeries("","Winter Fair",2027))
+        assertEquals("2026-",billSeries("","🎪 !",2026))
+    }
+
+    @Test fun oldBillsKeepTheirNumber() {
+        val old=Bill(Sale(listOf(Line("Bag",100))),"Winter Fair","Lakshmi Stores","Cash",number=7)
+        assertEquals("#0007",old.code)
+        assertEquals("LS-WF-2026-0001",old.copy(billNo="LS-WF-2026-0001").code)
+    }
+
+    @Test fun whatsAppMessageIsLaidOutLikeAReceipt() {
+        val sale=Sale(listOf(Line("Saree",59000,2,Discount(1000,true)),Line("Honey",25000)),Discount(5000),"Asha","9876543210")
+        val bill=Bill(sale,"Winter Fair","Lakshmi Stores","UPI",timestamp="2026-12-23T13:11:00",billNo="LS-WF-2026-0001")
+        assertEquals("""
+            *Lakshmi Stores*
+            _Winter Fair_
+
+            🧾 *Bill LS-WF-2026-0001*
+            ${bill.date.format(dateFmt)}  ·  ${bill.time.format(timeFmt)}
+            ━━━━━━━━━━━━
+            *Saree*
+            2 × ₹590 = ₹1,180
+            Item discount  −₹118  =  ₹1,062
+
+            *Honey*
+            1 × ₹250 = ₹250
+            ━━━━━━━━━━━━
+            Total discount  −₹50
+            *TOTAL  ₹1,262*
+            ✅ Paid by UPI
+
+            _You saved ₹168_
+            Thank you, Asha! 🙏
+        """.trimIndent(),bill.receiptText())
+    }
+
+    @Test fun messageStaysTidyWithFewDetailsAndOddNames() {
+        val bill=Bill(Sale(listOf(Line("5*3 _Box_",10000))),"","","Cash",timestamp="2026-12-23T13:11:00",number=7)
+        val text=bill.receiptText()
+        assertTrue(text,text.startsWith("*Fair Biller*\n\n🧾 *Bill #0007*\n"))
+        assertTrue(text,text.contains("*53 Box*\n"))
+        assertTrue(text,text.endsWith("*TOTAL  ₹100*\n✅ Paid in cash\n\nThank you! 🙏"))
+        // SMS shows the marks as they are, so leave them out.
+        assertFalse(bill.receiptText(marks=false).contains(Regex("[*_]")))
+    }
 }

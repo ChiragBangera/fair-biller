@@ -91,11 +91,21 @@ data class Sale(
 data class Bill(
     val sale: Sale, val event: String, val stall: String, val payment: String,
     val bank: Bank? = null, val number: Long = 0,
-    val timestamp: String = LocalDateTime.now().toString(), val reference: String = referenceId()
+    val timestamp: String = LocalDateTime.now().toString(), val reference: String = referenceId(),
+    val billNo: String? = null
 ) {
     val time get() = LocalDateTime.parse(timestamp)
     val date get() = time.toLocalDate()
-    val code get() = "#" + number.toString().padStart(4,'0')
+    // Bills made before version 2.1 have no billNo and keep the number the customer was given.
+    val code get() = billNo ?: ("#" + number.toString().padStart(4,'0'))
+}
+// Shop, event and year, such as LS-WF-2026- for Lakshmi Stores at Winter Fair.
+fun billSeries(stall: String, event: String, year: Int): String =
+    (listOf(stall,event).map(::initials).filter(String::isNotEmpty) + year.toString()).joinToString("-", postfix="-")
+private fun initials(name: String): String {
+    val words = name.split(Regex("\\s+")).map { it.filter(Char::isLetterOrDigit) }
+        .filter { it.isNotEmpty() && !it.matches(Regex("(19|20)[0-9]{2}")) } // The year is already in the number.
+    return (if (words.size == 1) words[0].take(3) else words.take(3).joinToString("") { it.take(1) }).uppercase()
 }
 fun referenceId() = "FB" + UUID.randomUUID().toString().replace("-", "").take(20)
 fun upiUri(bank: Bank, total: Long, ref: String): String {
@@ -193,19 +203,30 @@ fun whatsAppNumber(input: String): String? {
     return digits.takeIf { Regex("[1-9][0-9]{7,14}").matches(it) }
 }
 
-fun Bill.receiptText(): String = buildString {
-    appendLine("*" + stall.ifBlank { "Fair Biller" } + "*")
-    appendLine("Bill $code  ·  " + date.format(dateFmt) + "  ·  " + time.format(timeFmt))
-    if (event.isNotBlank()) appendLine(event)
-    if (sale.customer.isNotBlank()) appendLine("Customer  " + sale.customer)
+// WhatsApp turns *this* bold and _this_ italic. Other apps show the marks, so they can be left out.
+fun Bill.receiptText(marks: Boolean = true): String = buildString {
+    fun clean(text: String) = text.filterNot { it in "*_~`" }.trim()
+    fun bold(text: String) = if (marks) "*$text*" else text
+    fun soft(text: String) = if (marks) "_${text}_" else text
+    val rule = "━".repeat(12)
+    appendLine(bold(clean(stall).ifBlank { "Fair Biller" }))
+    if (clean(event).isNotEmpty()) appendLine(soft(clean(event)))
     appendLine()
-    for (line in sale.lines) {
-        appendLine(line.name + "  ·  " + line.qty + " × " + money(line.price) + " = " + money(line.gross))
-        if (line.saving > 0) appendLine("  Item discount  −" + money(line.saving) + "  ·  " + money(line.subtotal))
+    appendLine("🧾 " + bold("Bill $code"))
+    appendLine(date.format(dateFmt) + "  ·  " + time.format(timeFmt))
+    appendLine(rule)
+    sale.lines.forEachIndexed { i, line ->
+        if (i > 0) appendLine()
+        appendLine(bold(clean(line.name).ifBlank { "Item" }))
+        appendLine(line.qty.toString() + " × " + money(line.price) + " = " + money(line.gross))
+        if (line.saving > 0) appendLine("Item discount  −" + money(line.saving) + "  =  " + money(line.subtotal))
     }
+    appendLine(rule)
     if (sale.billOff > 0) appendLine("Total discount  −" + money(sale.billOff))
-    if (sale.saved > 0) appendLine("You saved " + money(sale.saved))
+    appendLine(bold("TOTAL  " + money(sale.total)))
+    appendLine("✅ " + when (payment) { "Cash" -> "Paid in cash"; "UPI" -> "Paid by UPI"; else -> "Nothing to pay" })
     appendLine()
-    appendLine("*Total paid  " + money(sale.total) + "*  ·  " + payment)
-    append("Thank you!")
+    if (sale.saved > 0) appendLine(soft("You saved " + money(sale.saved)))
+    val who = clean(sale.customer)
+    append("Thank you" + (if (who.isEmpty()) "" else ", $who") + "! 🙏")
 }

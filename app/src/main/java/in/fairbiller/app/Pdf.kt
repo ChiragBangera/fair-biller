@@ -19,7 +19,7 @@ import java.io.OutputStream
 import java.time.LocalDate
 
 sealed class Document(val filename: String) {
-    class Receipt(val bill: Bill) : Document("Bill-${bill.number}-${bill.date}.pdf")
+    class Receipt(val bill: Bill) : Document("Bill-${bill.billNo ?: "${bill.number}-${bill.date}"}.pdf")
     class Report(val bills: List<Bill>, val filter: Filter, val stall: String, val byItem: Boolean) :
         Document("Sales-" + (if (byItem) "items" else "bills") + "-${LocalDate.now()}.pdf")
 }
@@ -41,7 +41,7 @@ sealed class Document(val filename: String) {
     return { launch.launch(doc.filename) }
 }
 
-@Composable fun sharePdf(c: Counter, doc: Document, whatsAppPhone: String? = null): () -> Unit {
+@Composable fun sharePdf(c: Counter, doc: Document): () -> Unit {
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     return {
@@ -59,9 +59,7 @@ sealed class Document(val filename: String) {
                     clipData=ClipData.newRawUri("Bill PDF",uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                val number=whatsAppPhone?.let(::whatsAppNumber)
-                if (number != null) openWhatsApp(ctx, c, whatsAppPdfShare(uri, number), fallback = send)
-                else ctx.startActivity(Intent.createChooser(send,"Share bill"))
+                ctx.startActivity(Intent.createChooser(send,"Share bill"))
             } catch (e: Exception) { c.toast("Could not share. Try saving the PDF instead.") }
         }
     }
@@ -103,8 +101,8 @@ fun renderPdf(doc: Document, output: OutputStream) {
         }
         val widths=when {
             b!=null -> listOf(199,44,92,94,102)
-            itemReport -> listOf(91,58,125,148,38,94,106,118)
-            else -> listOf(91,58,119,125,67,100,100,118)
+            itemReport -> listOf(84,112,104,132,38,90,102,116)
+            else -> listOf(84,112,102,109,60,96,97,118)
         }
         val alignFrom=if(b!=null) 1 else if(itemReport) 4 else 5
         fun wrap(text:String,max:Float,size:Float=10f):List<String> {

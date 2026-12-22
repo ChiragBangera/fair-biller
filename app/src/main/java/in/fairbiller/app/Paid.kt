@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.*
             Amount(money(b.sale.total),Modifier.fillMaxWidth(),max=56)
         }
         // One tap when the number is known. Otherwise ask for it first.
-        Action("WhatsApp",Icons.AutoMirrored.Rounded.Chat,Modifier.fillMaxWidth().heightIn(min=68.dp),outline=true) {
+        Action("Share on WhatsApp",Icons.AutoMirrored.Rounded.Chat,Modifier.fillMaxWidth().heightIn(min=68.dp),outline=true) {
             if(whatsAppNumber(b.sale.phone)!=null) sendBill(ctx,c,b) else c.sheet=Sheet.WHATSAPP
         }
         val pdf: @Composable (Modifier) -> Unit = { mod ->
@@ -58,8 +58,6 @@ import androidx.compose.ui.unit.*
             }
         }
         if(whatsAppNumber(b.sale.phone)!=null) {
-            Action("Send PDF on WhatsApp",Icons.Rounded.PictureAsPdf,Modifier.fillMaxWidth(),outline=true,
-                click=sharePdf(c,doc,b.sale.phone))
             TextButton({c.sheet=Sheet.WHATSAPP},Modifier.fillMaxWidth().heightIn(min=56.dp)) {
                 Text("Change number",fontWeight=Bold)
             }

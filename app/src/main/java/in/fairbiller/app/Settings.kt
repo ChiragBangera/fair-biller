@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.*
                 Switch(checked=c.setup.useCategories, onCheckedChange=null, enabled=!c.busy)
             }
         }
+        UpdateSettings(c.updates)
         Hint("Bills stay only on this phone. Save your sales as a PDF before you change phones.")
     }
 }

@@ -65,7 +65,7 @@ import java.time.LocalDate
     val query = if(reports) "" else c.historyQuery.trim()
     return remember(c.bills,c.filter,now,query) {
         c.bills.filter { b ->
-            c.filter.matches(b,now) && (query.isEmpty() || b.code.contains(query) ||
+            c.filter.matches(b,now) && (query.isEmpty() || b.code.contains(query,true) ||
                 b.sale.lines.any { it.name.contains(query,true) } || b.sale.customer.contains(query,true) ||
                 b.sale.phone.contains(query) || b.event.contains(query,true))
         }

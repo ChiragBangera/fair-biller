@@ -40,6 +40,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        counter.updates.onOpen()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT,android.graphics.Color.TRANSPARENT),
@@ -68,7 +73,7 @@ private val tabs = listOf(Triple(Page.SHOP, "Sell", Icons.Rounded.Storefront),
         Page.HISTORY -> "Bills"
         Page.REPORTS -> "Sales"
         Page.SETTINGS -> "Settings"
-        Page.RECEIPT -> if (c.newReceipt) "" else "Bill " + c.activeBill?.code
+        Page.RECEIPT -> if (c.newReceipt) "" else "Bill"
     }
     Row(Modifier.fillMaxWidth().background(Paper).statusBarsPadding().heightIn(min = 72.dp)
         .padding(start = if(tab || c.newReceipt && c.page==Page.RECEIPT) 18.dp else 4.dp,end = 16.dp),

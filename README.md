@@ -21,22 +21,33 @@ Fair Biller is a native Kotlin and Jetpack Compose app for one vendor on one pho
 3. Tap an item and enter the price. Recent prices for that item appear as buttons. Tap **Add**.
 4. Tap the green bar to see the **Bill**. Tap a line to change or remove it. **Discount** and **Customer** are optional.
 5. Tap **Cash**, take the money and tap **Money received**. Or tap **QR**, let the customer scan, check your bank app and tap **Money received**. The first time, **QR** asks for your UPI ID.
-6. Tap **WhatsApp** to send the bill, or **Next customer** to go on.
+6. Tap **Share on WhatsApp** to send the bill, or **Next customer** to go on.
 
 **Bills** lists every paid bill, with **Find** for search, dates and events. **Sales** shows today's total split into Cash and UPI. **More** has other dates, events, breakdowns by event, item, item and rate, day or month, and PDF export. Weeks start Monday.
 
 **Menu** on the Sell screen has search, item changes, the event and settings. The event stays selected until you change it. **Settings → Item groups** adds optional groups above the items.
 
+Bill numbers use the shop, event, year and a count. Lakshmi Stores at Winter Fair in 2026 starts at `LS-WF-2026-0001`. The count starts again for each shop, event and year. A part is left out if its name is blank, and bills made before version 2.1 keep their old number.
+
 An unfinished bill is saved on the phone and is still there if the app closes. Back never deletes it.
 
 ## WhatsApp
 
-**WhatsApp** is on every paid bill. If the bill has no number, the app asks for one and keeps it. Use a ten-digit Indian mobile number, or + and the country code.
+**Share on WhatsApp** is on every paid bill. If the bill has no number, the app asks for one and keeps it. Use a ten-digit Indian mobile number, or + and the country code.
 
-- **WhatsApp** opens that customer's chat with the bill written out, using [WhatsApp click to chat](https://faq.whatsapp.com/5913398998672934/). You tap Send.
-- **Send PDF on WhatsApp** asks WhatsApp to open the chat with the PDF attached. WhatsApp has no official link for this. If the number is not in the phone's contacts, WhatsApp may ask you to pick the chat.
+It opens that customer's chat with the bill written out, using [WhatsApp click to chat](https://faq.whatsapp.com/5913398998672934/). You tap Send. The bill goes as text because WhatsApp has no reliable way for another app to open a number's chat with a file attached. To send a PDF, use **Share PDF** and pick the person.
 
 The app tries WhatsApp, then WhatsApp Business, then the phone's share list. It never sends anything by itself and needs no contacts permission.
+
+## Updates
+
+Once a day, when it is opened with internet, the app looks for a newer version in this project's [Releases](https://github.com/ChiragBangera/fair-biller/releases). If there is one, **Update ready** appears on the Sell screen between sales. Tap **Update**, then confirm in Android. **Later** hides it for a day. **Settings → Check for update** looks right away.
+
+- The first time, Android asks you to turn on **Allow from this source** for Fair Biller. Google Play Protect may also offer to scan the app.
+- The download must match the SHA-256 that GitHub lists, and Android only accepts updates signed with the same key.
+- Versions before 2.1 have no updater, so install 2.1 by hand once.
+
+Checking for updates is the only time the app uses the internet itself. It sends no bills, items or customer details. Everything else works offline.
 
 ## Payment and data limits
 
@@ -49,6 +60,7 @@ Bills and setup are in app-private SQLite. Item photos are shrunk and kept in pr
 - `Model.kt` covers integer-paise calculations, reporting and UPI payloads. Whole-bill discounts are allocated across item lines by largest remainder so both reports reconcile.
 - `Ledger.kt` manages app state, settings and finalized bill snapshots. Each payment reference can be inserted once.
 - `Catalog.kt`, `Entry.kt`, `Review.kt` and `Payment.kt` are the Sell, price, Bill and payment screens. `Paid.kt` and `WhatsApp.kt` finish and send a bill. `Records.kt` and `Pdf.kt` cover Bills, Sales and documents. `Photos.kt` handles item photos.
+- `Updates.kt` checks for, verifies and opens new versions.
 - `Design.kt` holds the colors, sizes and shared controls.
 
 Use JDK 21 with Android SDK platform 36. Set `ANDROID_HOME` or the local SDK path in `local.properties`.
@@ -59,7 +71,7 @@ Use JDK 21 with Android SDK platform 36. Set `ANDROID_HOME` or the local SDK pat
 ./gradlew :app:assembleRelease
 ```
 
-The device tests need a connected Android emulator or test phone and use the separate debug application ID. The local release signing key and its password file are in the ignored `signing/` directory. Keep that directory private and backed up separately. Future in-place upgrades require the same key and an increased version code. A checkout without these files builds an unsigned release. Distribute only the signed APK.
+The device tests need a connected Android emulator or test phone and use the separate debug application ID. The local release signing key and its password file are in the ignored `signing/` directory. Keep that directory private and backed up separately. Future in-place upgrades require the same key and an increased version code. A checkout without these files builds an unsigned release. Distribute only the signed APK. For the in-app updater, tag releases `v` plus the version name and attach exactly one APK.
 
 ## License
 
