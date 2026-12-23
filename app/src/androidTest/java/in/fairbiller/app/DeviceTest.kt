@@ -2,7 +2,9 @@ package `in`.fairbiller.app
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -245,7 +247,29 @@ class DeviceTest {
         assertEquals("/919876543210",uri.path)
         assertEquals(c.bills.first().receiptText(),uri.getQueryParameter("text"))
         compose.onNodeWithText("Change number").assertExists()
-        compose.onNodeWithText("Send PDF on WhatsApp").assertDoesNotExist()
+        compose.onNodeWithText("Send as text").assertExists()
+    }
+
+    @Test fun whatsAppGetsThePdfForTheCustomersChat() {
+        val bill=Bill(Sale(listOf(Line("Saree",59000)),customer="Asha",phone="98765 43210"),
+            "Winter Fair","Lakshmi Stores","Cash",billNo="LS-WF-2026-0001")
+        val file=savedPdf(ctx,Document.Receipt(bill))
+        val uri=pdfUri(ctx,file)
+        val intent=whatsAppPdf(bill,uri)
+        assertEquals(Intent.ACTION_SEND,intent.action)
+        assertEquals("application/pdf",intent.type)
+        assertEquals("919876543210@s.whatsapp.net",intent.getStringExtra("jid"))
+        assertEquals(bill.caption(),intent.getStringExtra(Intent.EXTRA_TEXT))
+        @Suppress("DEPRECATION") val sent=intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        assertEquals(uri,sent)
+        // WhatsApp can read the file only with both of these.
+        assertEquals(uri,intent.clipData!!.getItemAt(0).uri)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION!=0)
+        assertEquals("Bill-LS-WF-2026-0001.pdf",file.name)
+        ctx.contentResolver.openFileDescriptor(uri,"r")!!.use { fd -> PdfRenderer(fd).use { assertEquals(1,it.pageCount) } }
+        // The phone's share list has no customer to open.
+        assertNull(pdfShare(uri).getStringExtra("jid"))
+        assertThrows(IllegalArgumentException::class.java) { whatsAppPdf(bill.copy(sale=bill.sale.copy(phone="123")),uri) }
     }
 
     @Test fun billNumbersCountWithinShopEventAndYear() {

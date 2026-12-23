@@ -179,6 +179,29 @@ class ModelTest {
         """.trimIndent(),bill.receiptText())
     }
 
+    // WhatsApp cuts a file's caption at 1024 characters. A long bill leaves the items to the PDF.
+    @Test fun pdfCaptionIsNeverCutOff() {
+        fun bill(items: Int)=Bill(Sale((1..items).map { Line("Block print saree $it",59000) },customer="Asha"),
+            "Winter Fair","Lakshmi Stores","UPI",timestamp="2026-12-23T13:11:00",billNo="LS-WF-2026-0001")
+        assertEquals(bill(2).receiptText(),bill(2).caption())
+        val long=bill(60)
+        assertTrue(long.receiptText().length>1024)
+        assertEquals("""
+            *Lakshmi Stores*
+            _Winter Fair_
+
+            🧾 *Bill LS-WF-2026-0001*
+            ${long.date.format(dateFmt)}  ·  ${long.time.format(timeFmt)}
+            ━━━━━━━━━━━━
+            60 items
+            ━━━━━━━━━━━━
+            *TOTAL  ₹35,400*
+            ✅ Paid by UPI
+
+            Thank you, Asha! 🙏
+        """.trimIndent(),long.caption())
+    }
+
     @Test fun messageStaysTidyWithFewDetailsAndOddNames() {
         val bill=Bill(Sale(listOf(Line("5*3 _Box_",10000))),"","","Cash",timestamp="2026-12-23T13:11:00",number=7)
         val text=bill.receiptText()

@@ -204,7 +204,7 @@ fun whatsAppNumber(input: String): String? {
 }
 
 // WhatsApp turns *this* bold and _this_ italic. Other apps show the marks, so they can be left out.
-fun Bill.receiptText(marks: Boolean = true): String = buildString {
+fun Bill.receiptText(marks: Boolean = true, items: Boolean = true): String = buildString {
     fun clean(text: String) = text.filterNot { it in "*_~`" }.trim()
     fun bold(text: String) = if (marks) "*$text*" else text
     fun soft(text: String) = if (marks) "_${text}_" else text
@@ -215,7 +215,8 @@ fun Bill.receiptText(marks: Boolean = true): String = buildString {
     appendLine("🧾 " + bold("Bill $code"))
     appendLine(date.format(dateFmt) + "  ·  " + time.format(timeFmt))
     appendLine(rule)
-    sale.lines.forEachIndexed { i, line ->
+    if (!items) appendLine(sale.lines.sumOf { it.qty }.let { if (it == 1) "1 item" else "$it items" })
+    else sale.lines.forEachIndexed { i, line ->
         if (i > 0) appendLine()
         appendLine(bold(clean(line.name).ifBlank { "Item" }))
         appendLine(line.qty.toString() + " × " + money(line.price) + " = " + money(line.gross))
@@ -230,3 +231,6 @@ fun Bill.receiptText(marks: Boolean = true): String = buildString {
     val who = clean(sale.customer)
     append("Thank you" + (if (who.isEmpty()) "" else ", $who") + "! 🙏")
 }
+
+// The words under the PDF. WhatsApp cuts them at 1024 characters, so a long bill leaves the items to the PDF.
+fun Bill.caption(): String = receiptText().takeIf { it.length <= 1024 } ?: receiptText(items = false)

@@ -35,7 +35,7 @@ An unfinished bill is saved on the phone and is still there if the app closes. B
 
 **Share on WhatsApp** is on every paid bill. If the bill has no number, the app asks for one and keeps it. Use a ten-digit Indian mobile number, or + and the country code.
 
-It opens that customer's chat with the bill written out, using [WhatsApp click to chat](https://faq.whatsapp.com/5913398998672934/). You tap Send. The bill goes as text because WhatsApp has no reliable way for another app to open a number's chat with a file attached. To send a PDF, use **Share PDF** and pick the person.
+It opens that customer's chat with the bill's PDF attached and the bill written out below it. You tap Send. This uses a WhatsApp setting that is not documented, so if WhatsApp doesn't know the number it may ask you to pick the person. In that case tap **Send as text** at the bottom of the bill, which opens a chat with any number using [WhatsApp click to chat](https://faq.whatsapp.com/5913398998672934/). **Share PDF** opens the phone's own share list, for any other app.
 
 The app tries WhatsApp, then WhatsApp Business, then the phone's share list. It never sends anything by itself and needs no contacts permission.
 

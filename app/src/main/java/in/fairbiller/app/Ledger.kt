@@ -124,6 +124,7 @@ class Counter @JvmOverloads constructor(app: Application, private val db: Ledger
         private set
     var ready by mutableStateOf(false)
         private set
+    var sending = false
     var editing by mutableStateOf(false)
     var searching by mutableStateOf(false)
     var query by mutableStateOf("")

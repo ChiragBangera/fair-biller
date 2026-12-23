@@ -1,11 +1,13 @@
 package `in`.fairbiller.app
 
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
@@ -47,22 +49,27 @@ sealed class Document(val filename: String) {
     return {
         scope.launch {
             try {
-                val file=withContext(Dispatchers.IO) {
-                    val dir=File(ctx.cacheDir,"receipts").apply {mkdirs()}
-                    dir.listFiles()?.filter { it.lastModified()<System.currentTimeMillis()-86400000L }?.forEach {it.delete()}
-                    File(dir,doc.filename).also {file -> file.outputStream().use {renderPdf(doc,it)}}
-                }
-                val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",file)
-                val send=Intent(Intent.ACTION_SEND).apply {
-                    type="application/pdf"
-                    putExtra(Intent.EXTRA_STREAM,uri)
-                    clipData=ClipData.newRawUri("Bill PDF",uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                ctx.startActivity(Intent.createChooser(send,"Share bill"))
+                val uri=withContext(Dispatchers.IO) { pdfUri(ctx,savedPdf(ctx,doc)) }
+                ctx.startActivity(Intent.createChooser(pdfShare(uri),"Share bill"))
             } catch (e: Exception) { c.toast("Could not share. Try saving the PDF instead.") }
         }
     }
+}
+
+// A copy for the other app to read. Copies older than a day are removed.
+fun savedPdf(ctx: Context, doc: Document): File {
+    val dir=File(ctx.cacheDir,"receipts").apply {mkdirs()}
+    dir.listFiles()?.filter { it.lastModified()<System.currentTimeMillis()-86400000L }?.forEach {it.delete()}
+    return File(dir,doc.filename).also {file -> file.outputStream().use {renderPdf(doc,it)}}
+}
+
+fun pdfUri(ctx: Context, file: File): Uri = FileProvider.getUriForFile(ctx,ctx.packageName+".files",file)
+
+fun pdfShare(uri: Uri) = Intent(Intent.ACTION_SEND).apply {
+    type="application/pdf"
+    putExtra(Intent.EXTRA_STREAM,uri)
+    clipData=ClipData.newRawUri("Bill PDF",uri)
+    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }
 
 fun renderPdf(doc: Document, output: OutputStream) {

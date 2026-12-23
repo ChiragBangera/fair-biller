@@ -58,9 +58,11 @@ import androidx.compose.ui.unit.*
             }
         }
         if(whatsAppNumber(b.sale.phone)!=null) {
-            TextButton({c.sheet=Sheet.WHATSAPP},Modifier.fillMaxWidth().heightIn(min=56.dp)) {
-                Text("Change number",fontWeight=Bold)
+            val more: @Composable (Modifier) -> Unit = { mod ->
+                TextButton({sendText(ctx,c,b)},mod.heightIn(min=56.dp)) { Text("Send as text",fontWeight=Bold) }
+                TextButton({c.sheet=Sheet.WHATSAPP},mod.heightIn(min=56.dp)) { Text("Change number",fontWeight=Bold) }
             }
+            if(compactLayout()) more(Modifier.fillMaxWidth()) else HRow { more(Modifier.weight(1f)) }
         }
     }
 }
