@@ -34,19 +34,21 @@ import androidx.compose.ui.unit.*
 // What is being bought, how much, and two ways to pay. Everything else is optional and stays small.
 @Composable fun Review(c: Counter) {
     val sale = c.draft
-    LaunchedEffect(Unit) { c.preparePayment() }
+    val editing = c.editingBill
+    LaunchedEffect(Unit) { if(editing==null) c.preparePayment() }
     val ready=sale.valid && !c.busy
     val sideBySide=LocalConfiguration.current.screenHeightDp<760
     FlowPage(bottom={
         Footer {
-            UndoBar(c,onlyRemovals=true)
+            UndoBar(c,onlyRemovals=editing==null)
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants=true) { liveRegion=LiveRegionMode.Polite },
                 horizontalAlignment=Alignment.CenterHorizontally) {
-                if(!sale.valid) Hint("The discount is more than the bill.",color=Red)
+                if(!sale.valid) Hint(if(sale.lines.isEmpty()) "Add at least one item." else "The discount is more than the bill.",color=Red)
                 else if(sale.saved>0) Hint(money(sale.gross)+" − "+money(sale.saved)+" off",color=Green)
                 Amount(if(sale.valid) money(sale.total) else "—",Modifier.fillMaxWidth())
             }
-            if(sale.valid && sale.total==0L) BigAction("Save bill",Icons.Rounded.Check,enabled=ready) { c.record(null) }
+            if(editing!=null) BigAction("Save changes",Icons.Rounded.Check,enabled=ready) { c.saveBillEdit() }
+            else if(sale.valid && sale.total==0L) BigAction("Save bill",Icons.Rounded.Check,enabled=ready) { c.record(null) }
             else {
                 val buttons: @Composable (Modifier) -> Unit = { mod ->
                     BigAction("Cash",Icons.Rounded.Payments,mod,enabled=ready,cash=true) { c.page=Page.CASH }
@@ -58,6 +60,21 @@ import androidx.compose.ui.unit.*
             }
         }
     }) {
+        if(editing!=null) {
+            Panel {
+                Text("Bill "+editing.code,style=h3)
+                Action("Event  ·  "+c.editEvent.ifBlank { "No event" },Icons.Rounded.Storefront,
+                    Modifier.fillMaxWidth().testTag("edit-event"),outline=true) { c.sheet=Sheet.BILL_EVENT }
+                if(sale.valid && sale.total>0L) {
+                    Text("Payment",style=h3)
+                    Surface(color=Paper,shape=controlShape) {
+                        Box(Modifier.padding(4.dp)) {
+                            SwitchBar(listOf("Cash","UPI"),c.editPay) { method -> c.chooseEditPay(method) }
+                        }
+                    }
+                } else if(sale.valid) Hint("Free bill — no payment.")
+            }
+        }
         Surface(shape=corners,color=White) {
             Column {
                 sale.lines.forEachIndexed { index, line ->
@@ -66,6 +83,7 @@ import androidx.compose.ui.unit.*
                 }
             }
         }
+        if(editing!=null) Action("Add items",Icons.Rounded.Add,Modifier.fillMaxWidth(),outline=true) { c.page=Page.SHOP }
         val extras: @Composable (Modifier) -> Unit = { mod ->
             Action(if(sale.discount.value>0) "−"+sale.discount.label() else "Discount",Icons.Rounded.LocalOffer,
                 mod.testTag("discount-button"),outline=true) { c.sheet=Sheet.DISCOUNT }
@@ -74,6 +92,28 @@ import androidx.compose.ui.unit.*
         }
         if(compactLayout()) extras(Modifier.fillMaxWidth()) else HRow { extras(Modifier.weight(1f)) }
     }
+}
+
+@Composable fun BillEventForm(c: Counter) {
+    c.editingBill ?: return
+    SheetHeading("Event",c)
+    val options=(listOf("")+allEventNames(c.setup.events+listOf(c.editEvent),c.bills)).distinct()
+    options.forEach { name ->
+        Choice(name.ifBlank { "No event" },c.editEvent==name) {
+            c.updateEditEvent(name)
+            c.sheet=null
+        }
+    }
+}
+
+@Composable fun DiscardEditSheet(c: Counter) {
+    val bill=c.editingBill ?: return
+    SheetHeading("Discard changes?",c)
+    Text("Your changes to bill "+bill.code+" will be lost.")
+    Action("Discard changes",Icons.Rounded.DeleteOutline,Modifier.fillMaxWidth().heightIn(min=68.dp),danger=true) {
+        c.discardEdit()
+    }
+    Action("Keep editing",modifier=Modifier.fillMaxWidth(),outline=true) { c.back() }
 }
 
 @Composable fun CustomerForm(c: Counter) {

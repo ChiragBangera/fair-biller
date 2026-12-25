@@ -113,6 +113,31 @@ class ModelTest {
         assertEquals("upi://pay?pa=sample%40bank&pn=A%20%26%20B&am=123.45&cu=INR&tr=FB123&tn=Fair%20Biller%20FB123",uri)
     }
 
+    @Test fun cashSuggestionsUseFewestIndianNotes() {
+        assertEquals(listOf(59000L,60000L,70000L,100000L),cashSuggestions(59000))
+        assertEquals(listOf(142000L,150000L),cashSuggestions(142000))
+        assertEquals(listOf(8500L,10000L,20000L,50000L),cashSuggestions(8500))
+        assertEquals(listOf(150000L),cashSuggestions(123450))
+        assertEquals(listOf(51000L,52000L,55000L,60000L,70000L,100000L),cashSuggestions(51000))
+        assertEquals(listOf(10000L,20000L,50000L),cashSuggestions(10000))
+        assertEquals(emptyList<Long>(),cashSuggestions(0))
+        assertTrue(cashSuggestions(59000).all { it>=59000L && it<200000L })
+        assertFalse(cashSuggestions(59000).contains(80000L))
+    }
+
+    @Test fun appShareMessagePointsToLatestRelease() {
+        val msg=appShareMessage()
+        assertTrue(msg.contains("Fair Biller"))
+        assertTrue(msg.contains("https://github.com/ChiragBangera/fair-biller/releases/latest"))
+    }
+
+    @Test fun allEventNamesAddsEventsOnlyOnOldBills() {
+        val bills=listOf(Bill(Sale(listOf(Line("Bag",100))),"Old Fair","","Cash"),
+            Bill(Sale(listOf(Line("Bag",100))),"Winter Fair","","Cash"),
+            Bill(Sale(listOf(Line("Bag",100))),"","","Cash"))
+        assertEquals(listOf("Winter Fair","Diwali","Old Fair"),allEventNames(listOf("Winter Fair","Diwali"),bills))
+    }
+
     @Test fun recentPricesAreNewestFirstWithoutRepeats() {
         fun bill(vararg lines: Line)=Bill(Sale(lines.toList()),"","","Cash")
         // Bills are stored newest first.

@@ -8,11 +8,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.compose.material3.*
@@ -26,14 +31,57 @@ fun paymentQr(data: String): Bitmap {
     return Bitmap.createBitmap(pixels,size,size,Bitmap.Config.RGB_565)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun CashPage(c: Counter) {
+    val total=c.draft.total
+    val given=c.cashGiven
+    val suggestions=remember(total) { cashSuggestions(total) }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
-            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-            Icon(Icons.Rounded.Payments,null,Modifier.clip(CircleShape).background(Sun).padding(26.dp).size(64.dp),tint=Ink)
-            Spacer(Modifier.height(20.dp))
-            Text("Take",style=titleStyle)
-            Amount(money(c.draft.total),Modifier.fillMaxWidth(),max=64)
+            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(16.dp,Alignment.CenterVertically)) {
+            Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.Payments,null,Modifier.clip(CircleShape).background(Sun).padding(26.dp).size(64.dp),tint=Ink)
+                Spacer(Modifier.height(20.dp))
+                Text("Take",style=titleStyle)
+                Amount(money(total),Modifier.fillMaxWidth(),max=64)
+            }
+            Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,
+                verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text("Giving change?",style=h3,color=Muted)
+                Hint("Tap what the customer gave.",align=TextAlign.Center)
+                FlowRow(Modifier.fillMaxWidth(),
+                    horizontalArrangement=Arrangement.spacedBy(8.dp,Alignment.CenterHorizontally),
+                    verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    suggestions.forEach { amount ->
+                        Tag(money(amount),given==amount) { c.cashGiven = if(given==amount) null else amount }
+                    }
+                }
+                if(given!=null) {
+                    Panel {
+                        Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,
+                            verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                            HRow {
+                                Text("Customer gave "+money(given),Modifier.weight(1f),style=h3)
+                                TextButton({ c.cashGiven=null },Modifier.heightIn(min=48.dp)) {
+                                    Text("Clear",color=Red,fontWeight=Bold)
+                                }
+                            }
+                            when {
+                                given<total -> {
+                                    Hint("Short by",color=Red)
+                                    Amount(money(total-given),Modifier.fillMaxWidth(),color=Red,max=48)
+                                }
+                                given==total -> Text("No change",Modifier.fillMaxWidth(),style=titleStyle,color=Green,
+                                    textAlign=TextAlign.Center)
+                                else -> {
+                                    Hint("Give back",Modifier.fillMaxWidth(),align=TextAlign.Center)
+                                    Amount(money(given-total),Modifier.fillMaxWidth(),color=Green,max=48)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         Footer { BigAction("Money received",Icons.Rounded.Check,enabled=!c.busy && c.draft.valid) { c.record(null) } }
     }

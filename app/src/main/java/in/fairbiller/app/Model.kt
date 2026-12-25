@@ -108,6 +108,31 @@ private fun initials(name: String): String {
     return (if (words.size == 1) words[0].take(3) else words.take(3).joinToString("") { it.take(1) }).uppercase()
 }
 fun referenceId() = "FB" + UUID.randomUUID().toString().replace("-", "").take(20)
+
+const val APP_DOWNLOAD_URL = "https://github.com/ChiragBangera/fair-biller/releases/latest"
+fun appShareMessage() = "Fair Biller — simple billing for stalls and fairs.\nDownload the latest version: $APP_DOWNLOAD_URL"
+
+// Events in picker order, plus any old event still kept only on saved bills.
+fun allEventNames(events: List<String>, bills: List<Bill>): List<String> =
+    (events + bills.map { it.event }.filter { it.isNotBlank() }).distinct()
+
+// The smallest number of Indian notes that can cover the bill, then every other way to pay with
+// that same number of notes. ₹10, ₹20, ₹50, ₹100, ₹200 and ₹500 notes are in use; no ₹2,000 note.
+// For ₹590 the fewest notes is two: ₹600 (₹500+₹100), ₹700 (₹500+₹200) and ₹1,000 (₹500+₹500).
+private val cashNotes = listOf(1000L, 2000L, 5000L, 10000L, 20000L, 50000L)
+fun cashSuggestions(total: Long): List<Long> {
+    if (total <= 0) return emptyList()
+    val smallest = ((total + 50000L - 1L) / 50000L) * 50000L
+    val base = smallest - 50000L
+    val out = sortedSetOf<Long>()
+    if (total % 100L == 0L) out.add(total)
+    out.add(smallest)
+    cashNotes.forEach { note ->
+        val sum = base + note
+        if (sum >= total) out.add(sum)
+    }
+    return out.toList()
+}
 fun upiUri(bank: Bank, total: Long, ref: String): String {
     require(total > 0)
     val fields = linkedMapOf("pa" to bank.upi, "pn" to bank.payee, "am" to decimal(total),

@@ -27,11 +27,38 @@ import androidx.compose.ui.unit.*
 }
 @Composable fun EventForm(c: Counter) {
     var adding by remember { mutableStateOf(c.setup.events.isEmpty()) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
-    val normalized = proper(name)
-    val taken = (c.setup.events+listOf("No Event","All Events")).contains(normalized)
+    val target = editing
+    if (target != null) {
+        if (removing) {
+            SheetHeading("Remove event?",c)
+            Text(target + " will be removed from the event list. Old bills keep it.")
+            Action("Yes, remove event",Icons.Rounded.DeleteOutline,Modifier.fillMaxWidth().heightIn(min=68.dp),danger=true) {
+                c.removeEvent(target)
+            }
+            Action("Keep event",modifier=Modifier.fillMaxWidth(),outline=true) { removing=false }
+            return
+        }
+        SheetHeading("Change event",c)
+        val normalized = proper(name)
+        val taken = (c.setup.events.filter { it != target } + listOf("No Event","All Events")).contains(normalized)
+        Field(name,"Event name") {name=it}
+        if(taken) Hint("You already have this name.",color=Red)
+        BigAction("Save name",Icons.Rounded.Check,enabled=normalized.isNotEmpty() && normalized!=target && !taken && !c.busy) {
+            c.renameEvent(target,normalized)
+        }
+        Action("Cancel",modifier=Modifier.fillMaxWidth(),outline=true) { editing=null; removing=false }
+        TextButton({removing=true},Modifier.fillMaxWidth().heightIn(min=56.dp)) {
+            Text("Remove event",color=Red,fontWeight=Bold)
+        }
+        return
+    }
     SheetHeading("Which event?",c)
     if(adding) {
+        val normalized = proper(name)
+        val taken = (c.setup.events+listOf("No Event","All Events")).contains(normalized)
         Field(name,"Event name") {name=it}
         if(taken) Hint("You already have this name.",color=Red)
         BigAction("Add event",Icons.Rounded.Add,
@@ -40,7 +67,16 @@ import androidx.compose.ui.unit.*
         }
     } else Action("New event",Icons.Rounded.Add,Modifier.fillMaxWidth(),outline=true) {adding=true}
     (listOf("") + c.setup.events).forEach { event ->
-        Choice(event.ifBlank { "No event" },event==c.setup.event) { c.update(c.setup.copy(event=event)) }
+        if(event.isBlank()) {
+            Choice("No event",c.setup.event.isBlank()) { c.update(c.setup.copy(event="")) }
+        } else HRow {
+            Box(Modifier.weight(1f)) {
+                Choice(event,event==c.setup.event) { c.update(c.setup.copy(event=event)) }
+            }
+            IconButton({editing=event; name=event; removing=false},Modifier.size(56.dp)) {
+                Icon(Icons.Rounded.Edit,"Change "+event,Modifier.size(26.dp),tint=Green)
+            }
+        }
     }
 }
 
@@ -91,7 +127,7 @@ import androidx.compose.ui.unit.*
                 Switch(checked=c.setup.useCategories, onCheckedChange=null, enabled=!c.busy)
             }
         }
-        UpdateSettings(c.updates)
+        UpdateSettings(c)
         Hint("Bills stay only on this phone. Save your sales as a PDF before you change phones.")
     }
 }

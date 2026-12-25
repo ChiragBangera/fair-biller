@@ -190,12 +190,14 @@ private val tileHeight = 120.dp
 }
 
 @Composable fun Menu(c: Counter) {
+    val ctx=LocalContext.current
     SheetHeading("Menu",c)
     if(c.setup.items.isNotEmpty()) {
         MenuRow("Search items",Icons.Rounded.Search) { c.sheet=null; c.query=""; c.searching=true }
         MenuRow("Change items",Icons.Rounded.Edit,"Name, photo or remove") { c.sheet=null; c.query=""; c.searching=false; c.editing=true }
     }
     MenuRow("Event",Icons.Rounded.Storefront,c.setup.event.ifBlank { "No event" }) { c.sheet=Sheet.EVENT }
+    MenuRow("Share app",Icons.Rounded.Share,"Send download link") { c.sheet=null; shareApp(ctx) }
     MenuRow("Settings",Icons.Rounded.Settings,"Bank, stall name") { c.sheet=null; c.editing=false; c.page=Page.SETTINGS }
 }
 
@@ -232,7 +234,7 @@ private val tileHeight = 120.dp
         val updated=if(old==null) c.setup.items+item else c.setup.items.map { if(it==old) item else it }
         c.update(c.setup.copy(items=updated)) {
             if(old?.photo!=item.photo) deletePhoto(ctx,old?.photo)
-            c.showNewBill()
+            if(c.editingBill==null) c.showNewBill() else c.sheet=null
         }
     }
     Field(name,"Item name",auto=old==null,onDone=::saveItem) { name=it }

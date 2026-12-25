@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -227,7 +228,9 @@ fun showsUpdate(c: Counter) = c.updates.release != null && !c.updates.later && !
     else if (compactLayout()) { update(Modifier.fillMaxWidth()); extra(Modifier.fillMaxWidth()) }
     else HRow { extra(Modifier.weight(1f)); update(Modifier.weight(1f)) }
 }
-@Composable fun UpdateSettings(updates: Updates) {
+@Composable fun UpdateSettings(c: Counter) {
+    val updates = c.updates
+    val ctx = LocalContext.current
     val release = updates.release
     Panel {
         HRow {
@@ -247,5 +250,6 @@ fun showsUpdate(c: Counter) = c.updates.release != null && !c.updates.later && !
             Action(if (updates.checking) "Checking…" else "Check for update",Icons.Rounded.Refresh,Modifier.fillMaxWidth(),
                 enabled=!updates.checking,outline=true) { updates.check() }
         }
+        Action("Share app",Icons.Rounded.Share,Modifier.fillMaxWidth(),outline=true) { shareApp(ctx) }
     }
 }

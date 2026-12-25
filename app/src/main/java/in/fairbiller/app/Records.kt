@@ -22,7 +22,7 @@ import java.time.LocalDate
 @Composable fun Filters(c: Counter) {
     if(c.sheet==Sheet.FILTER_EVENT) {
         SheetHeading("Which event?",c)
-        (listOf(null,"")+c.setup.events).forEach { name ->
+        (listOf(null,"")+allEventNames(c.setup.events,c.bills)).forEach { name ->
             Choice(name?.ifBlank { "No event" } ?: "All events",c.filter.event==name) {
                 c.filter=c.filter.copy(event=name)
                 c.sheet=null

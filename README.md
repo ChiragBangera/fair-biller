@@ -19,15 +19,15 @@ Fair Biller is a native Kotlin and Jetpack Compose app for one vendor on one pho
 1. Install the APK from [Releases](https://github.com/ChiragBangera/fair-biller/releases/latest). Android may ask you to allow installs from your browser. It upgrades version 1 and keeps its items, bills and settings.
 2. **Sell** opens first. Tap **Add item**, type its name and, if you like, take a photo of it. Each item gets its own color and place.
 3. Tap an item and enter the price. Recent prices for that item appear as buttons. Tap **Add**.
-4. Tap the green bar to see the **Bill**. Tap a line to change or remove it. **Discount** and **Customer** are optional.
-5. Tap **Cash**, take the money and tap **Money received**. Or tap **QR**, let the customer scan, check your bank app and tap **Money received**. The first time, **QR** asks for your UPI ID.
+4. Tap the green bar to see the **Bill**. Tap a line to change or remove it. **Discount** and **Customer** are optional. To fix a paid bill, open it from **Bills** and tap **Edit bill**: change items, add items, discount, customer, event or payment. **Delete bill** asks first and removes it from Bills and Sales; a deleted bill number is never given out again. The bill number, date and time stay the same when editing.
+5. Tap **Cash**, take the money and tap **Money received**. If the customer needs change, tap what they gave under **Giving change?**: the exact bill (when it is whole rupees) or any amount made with the fewest Indian notes needed to cover it (₹10, ₹20, ₹50, ₹100, ₹200 and ₹500 notes; there is no ₹2,000 note). For a ₹590 bill that is **₹590, ₹600 (₹500 + ₹100), ₹700 (₹500 + ₹200) and ₹1,000 (₹500 + ₹500)**. Tapping one shows **No change** or **Give back ₹X**; tap it again or **Clear** to reset. The helper only shows the change; **Money received** still saves in one tap. Or tap **QR**, let the customer scan, check your bank app and tap **Money received**. The first time, **QR** asks for your UPI ID.
 6. Tap **Share on WhatsApp** to send the bill, or **Next customer** to go on.
 
 **Bills** lists every paid bill, with **Find** for search, dates and events. **Sales** shows today's total split into Cash and UPI. **More** has other dates, events, breakdowns by event, item, item and rate, day or month, and PDF export. Weeks start Monday.
 
-**Menu** on the Sell screen has search, item changes, the event and settings. The event stays selected until you change it. **Settings → Item groups** adds optional groups above the items.
+**Menu** on the Sell screen has search, item changes, the event, **Share app** and settings. **Share app** opens the phone's share list with a link to the latest release, so a friend can download Fair Biller. The event stays selected until you change it; in **Event**, the pencil beside an event lets you change its name or remove it. Renaming an event also updates saved bills with that event, while their bill numbers stay the same. Removing an event keeps its old bills and they can still be found in filters. **Settings → Item groups** adds optional groups above the items.
 
-Bill numbers use the shop, event, year and a count. Lakshmi Stores at Winter Fair in 2026 starts at `LS-WF-2026-0001`. The count starts again for each shop, event and year. A part is left out if its name is blank, and bills made before version 2.1 keep their old number.
+Bill numbers use the shop, event, year and a count. Lakshmi Stores at Winter Fair in 2026 starts at `LS-WF-2026-0001`. The count starts again for each shop, event and year. A part is left out if its name is blank, and bills made before version 2.1 keep their old number. The last count is remembered, so deleting a bill never reuses its number.
 
 An unfinished bill is saved on the phone and is still there if the app closes. Back never deletes it.
 

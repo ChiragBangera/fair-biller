@@ -64,7 +64,25 @@ import androidx.compose.ui.unit.*
             }
             if(compactLayout()) more(Modifier.fillMaxWidth()) else HRow { more(Modifier.weight(1f)) }
         }
+        val edit: @Composable (Modifier) -> Unit = { mod ->
+            Action("Edit bill",Icons.Rounded.Edit,mod,outline=true) { c.startEdit(b) }
+        }
+        val remove: @Composable (Modifier) -> Unit = { mod ->
+            Action("Delete bill",Icons.Rounded.DeleteOutline,mod,outline=true,danger=true) { c.sheet=Sheet.DELETE_BILL }
+        }
+        if(compactLayout()) { edit(Modifier.fillMaxWidth()); remove(Modifier.fillMaxWidth()) }
+        else HRow { edit(Modifier.weight(1f)); remove(Modifier.weight(1f)) }
     }
+}
+
+@Composable fun DeleteBillSheet(c: Counter) {
+    val bill=c.activeBill ?: return
+    SheetHeading("Delete this bill?",c)
+    Text("Bill "+bill.code+" for "+money(bill.sale.total)+" will be removed from Bills and Sales.")
+    Action("Yes, delete bill",Icons.Rounded.DeleteOutline,Modifier.fillMaxWidth().heightIn(min=68.dp),danger=true) {
+        c.deleteBill(bill)
+    }
+    Action("Keep bill",modifier=Modifier.fillMaxWidth(),outline=true) { c.back() }
 }
 
 @Composable fun WhatsAppForm(c: Counter) {

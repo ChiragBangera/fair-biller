@@ -78,7 +78,8 @@ class DeviceTest {
         assertEquals(142000L,c.draft.total)
         tap("Cash")
         assertTrue(c.bills.isEmpty())
-        compose.onNodeWithText("₹1,420").assertIsDisplayed()
+        compose.onNodeWithText("Take").assertIsDisplayed()
+        compose.onAllNodesWithText("₹1,420").onFirst().assertIsDisplayed()
         tap("Money received")
         paid(c)
         compose.onNodeWithText("Paid").assertIsDisplayed()
@@ -270,6 +271,92 @@ class DeviceTest {
         // The phone's share list has no customer to open.
         assertNull(pdfShare(uri).getStringExtra("jid"))
         assertThrows(IllegalArgumentException::class.java) { whatsAppPdf(bill.copy(sale=bill.sale.copy(phone="123")),uri) }
+    }
+
+    @Test fun ledgerUpdatesAndDeletesBills() {
+        val name=referenceId()
+        Ledger(ctx,name).use { db ->
+            val first=db.record(Bill(Sale(listOf(Line("Saree",59900)),customer="Asha",phone="9876543210"),
+                "Winter Fair","Lakshmi Stores","Cash",timestamp="2026-12-23T10:00:00"))
+            val second=db.record(Bill(Sale(listOf(Line("Kurti",25000)),customer="Ravi"),
+                "Winter Fair","Lakshmi Stores","Cash",timestamp="2026-12-23T11:00:00"))
+            val edited=first.copy(sale=Sale(listOf(Line("Saree",65000,2)),Discount(5000),customer="Asha",phone="9876543210"),
+                event="Diwali",payment="UPI",bank=Bank("SBI","Lakshmi","ls@bank"))
+            assertEquals(edited,db.updateBill(edited))
+            assertEquals(listOf(second,edited),db.listBills())
+            assertTrue(runCatching { db.updateBill(edited.copy(sale=edited.sale.copy(lines=emptyList()))) }.isFailure)
+            db.deleteBill(second)
+            assertEquals(listOf(edited),db.listBills())
+            assertTrue(runCatching { db.deleteBill(second) }.isFailure)
+        }
+        ctx.deleteDatabase(name)
+    }
+
+    @Test fun deletedBillNumbersAreNotReused() {
+        val name=referenceId()
+        fun bill()=Bill(Sale(listOf(Line("Bag",100))),"Winter Fair","Lakshmi Stores","Cash",timestamp="2026-12-23T10:00:00")
+        Ledger(ctx,name).use { db ->
+            val first=db.record(bill())
+            val second=db.record(bill())
+            assertEquals("LS-WF-2026-0001",first.code)
+            assertEquals("LS-WF-2026-0002",second.code)
+            db.deleteBill(second)
+            assertEquals("LS-WF-2026-0003",db.record(bill()).code)
+        }
+        Ledger(ctx,name).use { db ->
+            assertEquals("LS-WF-2026-0004",db.record(bill()).code)
+            assertEquals(listOf("LS-WF-2026-0004","LS-WF-2026-0003","LS-WF-2026-0001"),db.listBills().map { it.code })
+        }
+        ctx.deleteDatabase(name)
+    }
+
+    @Test fun upgradeFromV2AddsSeriesTableAndKeepsBills() {
+        val name=referenceId()
+        fun bill()=Bill(Sale(listOf(Line("Bag",12500))),"Market","Stall","Cash",timestamp="2026-12-23T10:00:00")
+        Ledger(ctx,name).use { db ->
+            val first=db.record(bill())
+            assertEquals("STA-MAR-2026-0001",first.code)
+            db.writableDatabase.execSQL("DROP TABLE series")
+            db.writableDatabase.version=2
+        }
+        Ledger(ctx,name).use { db ->
+            assertEquals(1,db.listBills().size)
+            val next=db.record(bill())
+            assertEquals("STA-MAR-2026-0002",next.code)
+            assertNotNull(db.readableDatabase.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='series'",null).use {
+                if(it.moveToFirst()) it.getString(0) else null
+            })
+        }
+        ctx.deleteDatabase(name)
+    }
+
+    @Test fun renamingEventUpdatesBillsAndKeepsBillNumbers() {
+        val name=referenceId()
+        val setup=Setup(events=listOf("Winter Fair","Diwali"),event="Winter Fair")
+        Ledger(ctx,name).use { db ->
+            db.saveSetup(setup)
+            val first=db.record(Bill(Sale(listOf(Line("Saree",59000))),"Winter Fair","Lakshmi Stores","Cash",timestamp="2026-12-23T10:00:00"))
+            val second=db.record(Bill(Sale(listOf(Line("Kurti",25000))),"Diwali","Lakshmi Stores","Cash",timestamp="2026-12-23T11:00:00"))
+            val renamed=setup.copy(events=listOf("Winter Carnival","Diwali"),event="Winter Carnival")
+            val list=db.renameEvent(renamed,"Winter Fair","Winter Carnival")
+            assertEquals(listOf(second,first.copy(event="Winter Carnival")),list)
+            assertEquals(first.billNo,list.last().billNo)
+        }
+        Ledger(ctx,name).use { db ->
+            assertEquals(listOf("Winter Carnival","Diwali"),db.loadSetup().events)
+            assertEquals("Winter Carnival",db.loadSetup().event)
+            assertEquals(listOf("Diwali","Winter Carnival"),db.listBills().map { it.event })
+            assertEquals(listOf("LS-DIW-2026-0001","LS-WF-2026-0001"),db.listBills().map { it.code })
+        }
+        ctx.deleteDatabase(name)
+    }
+
+    @Test fun shareAppIntentCarriesLatestDownloadLink() {
+        val intent=appShareIntent()
+        assertEquals(Intent.ACTION_SEND,intent.action)
+        assertEquals("text/plain",intent.type)
+        assertEquals(appShareMessage(),intent.getStringExtra(Intent.EXTRA_TEXT))
+        assertTrue(intent.getStringExtra(Intent.EXTRA_TEXT)!!.contains("releases/latest"))
     }
 
     @Test fun billNumbersCountWithinShopEventAndYear() {
@@ -470,6 +557,242 @@ class DeviceTest {
             assertEquals(listOf(bill.copy(number=1,billNo=billSeries(bill.stall,bill.event,bill.date.year)+"0001")),it.listBills())
         }
         ctx.deleteDatabase(database)
+    }
+
+    @Test fun paidBillCanBeEditedAndKeepsItsNumber() {
+        val c=start()
+        val sbi=Bank("SBI","Lakshmi","ls@bank")
+        setup(c,Setup(items=listOf(Item("Saree"),Item("Kurti")),events=listOf("Winter Fair","Diwali"),
+            event="Winter Fair",stall="Lakshmi Stores",banks=listOf(sbi)))
+        bill(c,Sale(listOf(Line("Saree",59900))))
+        compose.runOnIdle { c.record(null) }
+        paid(c)
+        val original=c.bills.single()
+        assertNotNull(original.billNo)
+        compose.onNodeWithText("Edit bill").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(Page.REVIEW,c.page)
+        assertNotNull(c.editingBill)
+        compose.onNodeWithText("Edit bill").assertExists()
+        compose.onNodeWithTag("line-0").performScrollTo().performClick()
+        compose.waitForIdle()
+        key("650")
+        scrollTap("Save")
+        compose.waitForIdle()
+        assertEquals(65000L,c.draft.lines.single().price)
+        compose.onNodeWithText("Add items").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(Page.SHOP,c.page)
+        tap("Kurti"); key("200"); scrollTap("Add")
+        compose.waitForIdle()
+        assertEquals(2,c.draft.lines.size)
+        tap("Bill")
+        compose.waitForIdle()
+        assertEquals(Page.REVIEW,c.page)
+        compose.onNodeWithTag("discount-button").performScrollTo().performClick()
+        compose.waitForIdle(); key("50"); scrollTap("Save"); compose.waitForIdle()
+        compose.onNodeWithTag("customer-button").performScrollTo().performClick()
+        compose.waitForIdle()
+        type("Mobile number","9876543210"); type("Name","Asha"); scrollTap("Done")
+        compose.waitForIdle()
+        compose.onNodeWithTag("edit-event").performScrollTo().performClick()
+        compose.waitForIdle(); tap("Diwali"); compose.waitForIdle()
+        scrollTap("UPI"); compose.waitForIdle()
+        assertEquals("UPI",c.editPay)
+        compose.onNodeWithText("Save changes").performClick()
+        compose.waitUntil(20000) { c.page==Page.RECEIPT && c.editingBill==null && !c.busy }
+        val saved=c.bills.single()
+        assertEquals(original.number,saved.number)
+        assertEquals(original.billNo,saved.billNo)
+        assertEquals(original.timestamp,saved.timestamp)
+        assertEquals(80000L,saved.sale.total)
+        assertEquals("Asha",saved.sale.customer)
+        assertEquals("9876543210",saved.sale.phone)
+        assertEquals("Diwali",saved.event)
+        assertEquals("UPI",saved.payment)
+        assertEquals(sbi,saved.bank)
+        assertEquals(2,saved.sale.lines.size)
+        assertEquals(saved,c.activeBill)
+        compose.onNodeWithText("Edit bill").performScrollTo().assertExists()
+        compose.onNodeWithText("Asha  ·  9876543210").assertExists()
+    }
+
+    @Test fun editingBillCanBeDiscardedAndKeepsDraft() {
+        val c=start()
+        bill(c,Sale(listOf(Line("Saree",59900))))
+        compose.runOnIdle { c.record(null) }
+        paid(c)
+        val original=c.bills.single()
+        val pending=Sale(listOf(Line("Honey",25000)))
+        compose.runOnIdle { c.draft=pending; c.open(original) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Edit bill").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(original.sale,c.draft)
+        compose.onNodeWithTag("line-0").performScrollTo().performClick()
+        compose.waitForIdle()
+        scrollTap("Remove")
+        compose.waitForIdle()
+        assertEquals(1,c.draft.lines.size)
+        assertNotNull(c.sheet)
+        key("700")
+        scrollTap("Save")
+        compose.waitForIdle()
+        assertEquals(70000L,c.draft.lines.single().price)
+        icon("Back"); compose.waitForIdle()
+        compose.onNodeWithText("Discard changes?").assertExists()
+        tap("Keep editing"); compose.waitForIdle()
+        assertEquals(Page.REVIEW,c.page)
+        assertNotNull(c.editingBill)
+        compose.onNodeWithText("Edit bill").assertExists()
+        icon("Back"); compose.waitForIdle()
+        tap("Discard changes")
+        compose.waitUntil(20000) { c.page==Page.RECEIPT && c.editingBill==null && !c.busy }
+        assertEquals(listOf(original),c.bills)
+        assertEquals(original,c.activeBill)
+        assertEquals(pending,c.draft)
+        compose.onNodeWithText("Edit bill").performScrollTo().assertExists()
+    }
+
+    @Test fun paidBillCanBeDeleted() {
+        val c=start()
+        bill(c,Sale(listOf(Line("Saree",59000))))
+        compose.runOnIdle { c.record(null) }
+        paid(c)
+        val first=c.bills.single()
+        compose.runOnIdle { c.showNewBill() }
+        bill(c,Sale(listOf(Line("Kurti",25000))))
+        compose.runOnIdle { c.record(null) }
+        paid(c,2)
+        val second=c.bills.first()
+        compose.runOnIdle { c.open(second) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Delete bill").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Delete this bill?").assertExists()
+        tap("Keep bill"); compose.waitForIdle()
+        assertEquals(2,c.bills.size)
+        assertEquals(Page.RECEIPT,c.page)
+        compose.onNodeWithText("Delete bill").performScrollTo().performClick()
+        compose.waitForIdle()
+        tap("Yes, delete bill")
+        compose.waitUntil(20000) { c.bills.size==1 && !c.busy && c.page==Page.HISTORY }
+        assertEquals(listOf(first),c.bills)
+        assertNull(c.activeBill)
+        compose.onNodeWithText("Kurti").assertDoesNotExist()
+        compose.onNodeWithText("Saree").assertExists()
+        tap("Sales"); compose.waitForIdle()
+        compose.onAllNodesWithText("₹590").assertCountEquals(2)
+        compose.onNodeWithText("₹250").assertDoesNotExist()
+    }
+
+    @Test fun eventsCanBeRenamedAndRemoved() {
+        val c=start()
+        setup(c,Setup(events=listOf("Winter Fair","Diwali"),event="Winter Fair",stall="Lakshmi Stores"))
+        bill(c,Sale(listOf(Line("Saree",59000))))
+        compose.runOnIdle { c.record(null) }
+        paid(c)
+        val winter=c.bills.single()
+        val winterNo=winter.billNo
+        compose.runOnIdle { c.showNewBill() }
+        compose.waitUntil(20000) { !c.busy && c.page==Page.SHOP }
+        compose.runOnIdle { c.update(c.setup.copy(event="Diwali")) }
+        compose.waitUntil(20000) { c.setup.event=="Diwali" && !c.busy }
+        bill(c,Sale(listOf(Line("Kurti",25000))))
+        compose.runOnIdle { c.record(null) }
+        paid(c,2)
+        assertEquals(listOf("Diwali","Winter Fair"),c.bills.map { it.event })
+        compose.runOnIdle { c.showNewBill() }
+        compose.waitForIdle()
+        tap("Menu"); tap("Event"); compose.waitForIdle()
+        icon("Change Winter Fair"); compose.waitForIdle()
+        compose.onNodeWithText("Event name").performTextReplacement("Winter Carnival")
+        compose.waitForIdle()
+        compose.onNodeWithText("Event name").assertTextContains("Winter Carnival")
+        compose.onNodeWithText("Save name").assertIsEnabled()
+        scrollTap("Save name")
+        compose.waitUntil(20000) { c.setup.events==listOf("Winter Carnival","Diwali") && !c.busy && c.sheet==null }
+        assertEquals(listOf("Winter Carnival","Diwali"),c.setup.events)
+        assertEquals("Diwali",c.setup.event)
+        assertEquals(listOf("Diwali","Winter Carnival"),c.bills.map { it.event })
+        assertEquals(winterNo,c.bills.last().billNo)
+        tap("Menu"); tap("Event"); compose.waitForIdle()
+        icon("Change Diwali"); compose.waitForIdle()
+        scrollTap("Remove event"); compose.waitForIdle()
+        compose.onNodeWithText("Remove event?").assertExists()
+        tap("Yes, remove event")
+        compose.waitUntil(20000) { c.setup.events==listOf("Winter Carnival") && !c.busy && c.sheet==null }
+        assertEquals("",c.setup.event)
+        assertEquals(listOf("Diwali","Winter Carnival"),c.bills.map { it.event })
+        assertEquals(listOf("Winter Carnival","Diwali"),allEventNames(c.setup.events,c.bills))
+    }
+
+    @Test fun shareAppButtonLivesInMenuAndSettings() {
+        val c=start()
+        tap("Menu")
+        compose.onNodeWithText("Share app").assertExists()
+        icon("Close"); compose.waitForIdle()
+        compose.runOnIdle { c.page=Page.SETTINGS }
+        compose.waitForIdle()
+        compose.onNodeWithText("Share app").performScrollTo().assertExists()
+    }
+
+    @Test fun cashChangeHelperSuggestsIndianAmounts() {
+        val c=start()
+        bill(c,Sale(listOf(Line("Saree",59000))))
+        tap("Cash"); compose.waitForIdle()
+        assertEquals(Page.CASH,c.page)
+        compose.onNodeWithText("Money received").assertIsDisplayed()
+        for(label in listOf("₹590","₹600","₹700","₹1,000"))
+            compose.onNode(hasText(label) and hasClickAction()).assertExists()
+        for(label in listOf("₹800","₹900","₹2,000","Other amount"))
+            compose.onNodeWithText(label).assertDoesNotExist()
+        compose.onNode(hasText("₹700") and hasClickAction()).performClick(); compose.waitForIdle()
+        assertEquals(70000L,c.cashGiven)
+        compose.onNodeWithText("Customer gave ₹700").assertExists()
+        compose.onNodeWithText("Give back").assertExists()
+        compose.onNodeWithText("₹110").assertExists()
+        compose.onNode(hasText("₹600") and hasClickAction()).performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Customer gave ₹600").assertExists()
+        compose.onNodeWithText("₹10").assertExists()
+        compose.onNode(hasText("₹1,000") and hasClickAction()).performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Customer gave ₹1,000").assertExists()
+        compose.onNodeWithText("₹410").assertExists()
+        compose.onNode(hasText("₹1,000") and hasClickAction()).performClick(); compose.waitForIdle()
+        assertNull(c.cashGiven)
+        compose.onNodeWithText("Give back").assertDoesNotExist()
+        compose.onNode(hasText("₹590") and hasClickAction()).performClick(); compose.waitForIdle()
+        compose.onNodeWithText("No change").assertExists()
+        compose.onNode(hasText("₹600") and hasClickAction()).performClick(); compose.waitForIdle()
+        tap("Money received")
+        paid(c)
+        assertEquals("Cash",c.bills.first().payment)
+        assertEquals(59000L,c.bills.first().sale.total)
+        assertNull(c.cashGiven)
+    }
+
+    @Test fun cashHelperShowsExactAndLargerTenders() {
+        val c=start()
+        bill(c,Sale(listOf(Line("Saree",142000))))
+        tap("Cash"); compose.waitForIdle()
+        for(label in listOf("₹1,420","₹1,500"))
+            compose.onNode(hasText(label) and hasClickAction()).assertExists()
+        for(label in listOf("₹1,600","₹2,000"))
+            compose.onNodeWithText(label).assertDoesNotExist()
+        compose.onNode(hasText("₹1,500") and hasClickAction()).performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Customer gave ₹1,500").assertExists()
+        compose.onNodeWithText("₹80").assertExists()
+        compose.onNode(hasText("₹1,420") and hasClickAction()).performClick(); compose.waitForIdle()
+        compose.onNodeWithText("No change").assertExists()
+        icon("Back"); compose.waitForIdle()
+        assertEquals(Page.REVIEW,c.page)
+        assertNull(c.cashGiven)
+        tap("Cash"); compose.waitForIdle()
+        compose.onNode(hasText("₹1,500") and hasClickAction()).performClick(); compose.waitForIdle()
+        compose.onNodeWithText("₹80").assertExists()
+        tap("Money received")
+        paid(c)
+        assertEquals("Cash",c.bills.first().payment)
     }
 
     @Test fun exportPages() {

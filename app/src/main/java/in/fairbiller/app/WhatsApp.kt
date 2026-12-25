@@ -30,6 +30,18 @@ fun shareText(bill: Bill): Intent = Intent(Intent.ACTION_SEND).apply {
     putExtra(Intent.EXTRA_TEXT, bill.receiptText(marks = false))
 }
 
+fun appShareIntent(): Intent = Intent(Intent.ACTION_SEND).apply {
+    type = "text/plain"
+    putExtra(Intent.EXTRA_SUBJECT, "Fair Biller")
+    putExtra(Intent.EXTRA_TEXT, appShareMessage())
+}
+
+// The phone's own share list sends the link; the app itself needs no internet permission for it.
+fun shareApp(ctx: Context): Boolean = try {
+    ctx.startActivity(Intent.createChooser(appShareIntent(), "Share Fair Biller"))
+    true
+} catch (_: Exception) { false }
+
 fun sendText(ctx: Context, c: Counter, bill: Bill) = openWhatsApp(ctx, c, whatsAppMessage(bill), shareText(bill))
 
 fun sendBill(ctx: Context, c: Counter, bill: Bill) {

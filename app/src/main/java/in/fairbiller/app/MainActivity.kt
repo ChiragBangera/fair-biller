@@ -65,9 +65,14 @@ private val tabs = listOf(Triple(Page.SHOP, "Sell", Icons.Rounded.Storefront),
 
 @Composable private fun Header(c: Counter) {
     val tab = tabs.any { it.first == c.page }
+    val edit = c.editingBill
     val title = when (c.page) {
-        Page.SHOP -> if (c.editing) "Change items" else "Tap an item"
-        Page.REVIEW -> "Bill"
+        Page.SHOP -> when {
+            edit != null -> "Add items"
+            c.editing -> "Change items"
+            else -> "Tap an item"
+        }
+        Page.REVIEW -> if (edit != null) "Edit bill" else "Bill"
         Page.CASH -> "Cash"
         Page.QR -> "Scan to pay"
         Page.HISTORY -> "Bills"
@@ -83,11 +88,15 @@ private val tabs = listOf(Triple(Page.SHOP, "Sell", Icons.Rounded.Storefront),
         }
         Column(Modifier.weight(1f)) {
             Text(title,style = titleStyle,maxLines = 2,overflow = TextOverflow.Ellipsis)
-            if (c.page == Page.SHOP && !c.editing && c.setup.event.isNotEmpty())
+            if (edit != null && (c.page == Page.SHOP || c.page == Page.REVIEW))
+                Hint(edit.code + "  ·  " + c.editEvent.ifBlank { "No event" },color=Green)
+            else if (c.page == Page.SHOP && !c.editing && c.setup.event.isNotEmpty())
                 Hint(c.setup.event,color=Green)
         }
         when {
             !c.ready -> {}
+            edit != null && c.page == Page.SHOP -> SmallAction("Done",Icons.Rounded.Check,true) { c.page=Page.REVIEW }
+            edit != null && c.page == Page.REVIEW -> {}
             c.page == Page.SHOP && c.editing -> SmallAction("Done",Icons.Rounded.Check,true) { c.editing=false }
             c.page == Page.SHOP && c.searching -> SmallAction("Close",Icons.Rounded.Close) { c.back() }
             c.page == Page.SHOP -> SmallAction("Menu",Icons.Rounded.Menu) { c.sheet=Sheet.MENU }
@@ -106,7 +115,7 @@ private val tabs = listOf(Triple(Page.SHOP, "Sell", Icons.Rounded.Storefront),
             val tint = if(selected) Green else Muted
             Column(Modifier.weight(1f).clip(controlShape).background(if(selected) Mint else White)
                 .selectable(selected, role=Role.Tab) {
-                    if (page == Page.SHOP) c.showNewBill() else { c.page=page; c.editing=false }
+                    if (page == Page.SHOP) c.showNewBill() else { c.stopEditing(); c.page=page; c.editing=false }
                 }.padding(vertical=8.dp), horizontalAlignment=Alignment.CenterHorizontally) {
                 Icon(icon,null,Modifier.size(28.dp), tint=tint)
                 Text(label, style=smallStyle.copy(fontWeight=Bold), color=tint, maxLines=1)
@@ -118,7 +127,7 @@ private val tabs = listOf(Triple(Page.SHOP, "Sell", Icons.Rounded.Storefront),
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun FairBiller(c: Counter) {
     // On the first screen Back leaves the app. The unfinished bill is already saved.
-    BackHandler(enabled = c.page != Page.SHOP || c.editing || c.searching) { c.back() }
+    BackHandler(enabled = c.page != Page.SHOP || c.editing || c.searching || c.editingBill != null) { c.back() }
     Scaffold(topBar = {Header(c)},containerColor = Paper,contentColor = Ink,bottomBar = {
         if (tabs.any { it.first == c.page }) TabBar(c)
     }) { padding ->
@@ -160,6 +169,9 @@ private val tabs = listOf(Triple(Page.SHOP, "Sell", Icons.Rounded.Storefront),
                         Action("Clear bill",Icons.Rounded.DeleteOutline,Modifier.fillMaxWidth().heightIn(min=68.dp),danger=true,click=c::clearBill)
                         Action("Keep it",modifier=Modifier.fillMaxWidth(),outline=true,click=c::back)
                     }
+                    Sheet.BILL_EVENT -> BillEventForm(c)
+                    Sheet.DELETE_BILL -> DeleteBillSheet(c)
+                    Sheet.DISCARD -> DiscardEditSheet(c)
                     Sheet.FILTER_DATE,Sheet.FILTER_EVENT -> Filters(c)
                     Sheet.EXPORT -> Export(c)
                 }
